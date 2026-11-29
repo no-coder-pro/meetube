@@ -94,6 +94,65 @@ public final class HomePreviewPlayer {
         play(videoId, startPositionMs, true);
     }
 
+    public void play(@NonNull com.liskovsoft.smartyoutubetv2.common.app.models.data.Video video, long startPositionMs) {
+        if (video.isLocal() || (video.videoId != null && video.videoId.startsWith("local_")) || video.localUri != null) {
+            playLocal(video, startPositionMs);
+        } else if (video.videoId != null) {
+            play(video.videoId, startPositionMs, true);
+        }
+    }
+
+    private void playLocal(@NonNull com.liskovsoft.smartyoutubetv2.common.app.models.data.Video video, long startPositionMs) {
+        stop();
+        mVideoId = video.videoId;
+        final int generation = mGeneration;
+        android.net.Uri uri = video.localUri != null ? android.net.Uri.parse(video.localUri) : null;
+        if (uri == null && video.videoId != null && video.videoId.startsWith("local_")) {
+            String path = video.videoId.startsWith("local_vid_")
+                    ? com.newtube.mobile.ui.meetune.LocalMediaScanner.getLocalVideoPath(video.videoId)
+                    : com.newtube.mobile.ui.meetune.LocalMediaScanner.getLocalAudioPath(video.videoId);
+            if (path != null) {
+                uri = android.net.Uri.parse(path);
+            }
+        }
+        if (uri == null) {
+            fail(generation, null);
+            return;
+        }
+        final android.net.Uri finalUri = uri;
+        BUILD.execute(() -> {
+            MediaSource source = null;
+            try {
+                androidx.media3.datasource.DefaultDataSource.Factory dataSourceFactory =
+                        new androidx.media3.datasource.DefaultDataSource.Factory(mContext);
+                source = new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dataSourceFactory)
+                        .createMediaSource(androidx.media3.common.MediaItem.fromUri(finalUri));
+            } catch (Throwable e) {
+                NetPath.log("home-preview local build failed: " + e);
+            }
+            final MediaSource result = source;
+            mMain.post(() -> {
+                if (generation != mGeneration) {
+                    return;
+                }
+                if (result == null) {
+                    fail(generation, null);
+                    return;
+                }
+                ExoPlayer player = player();
+                player.setMediaSource(result);
+                player.setVolume(mMuted ? 0f : 1f);
+                if (!mMuted) com.newtube.mobile.ui.meetune.MeeTubeSongPill.quiet();
+                if (startPositionMs > 0) {
+                    player.seekTo(startPositionMs);
+                }
+                player.prepare();
+                player.setPlayWhenReady(true);
+                NetPath.log("home-preview local play video=" + mVideoId + " at " + startPositionMs + "ms");
+            });
+        });
+    }
+
     public void prepareOnly(@NonNull String videoId, long startPositionMs) {
         play(videoId, startPositionMs, false);
     }

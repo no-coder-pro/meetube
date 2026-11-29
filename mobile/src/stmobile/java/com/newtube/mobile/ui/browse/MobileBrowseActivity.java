@@ -1,5 +1,7 @@
 package com.newtube.mobile.ui.browse;
 
+import com.newtube.mobile.ui.meetune.LocalMediaScanner;
+
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
@@ -120,8 +122,6 @@ public class MobileBrowseActivity extends MobileActivity
      * (one /browse, ~0.2-0.5 s) lands before the reader reaches the end. See HomeSectionPacer.
      */
     private static final int NEAR_END_LOOKAHEAD_ITEMS = 16;
-    /** BottomNavigationView hard-caps at this many items. */
-    private static final int MAX_NAV_ITEMS = 5;
     /**
      * Menu item id of the synthetic "You" tab (account + extra sections + settings). Far above
      * {@link #ITEM_ID_OFFSET} + any real section id, so it can never collide with one.
@@ -425,6 +425,12 @@ public class MobileBrowseActivity extends MobileActivity
         // while it is the section on screen; see onDownloadsChanged.
         DownloadRegistry.instance(this).addListener(mDownloadsListener);
         handleOpenDownloads(getIntent());
+        if (savedInstanceState == null && !isDownloadsSectionShowing()
+                && com.newtube.mobile.ui.meetune.MeeTune.wasLastModeMeeTune(this)) {
+            com.newtube.mobile.ui.meetune.MeeTune.prefetch(this);
+            startActivity(new Intent(this, com.newtube.mobile.ui.meetune.MeeTuneActivity.class));
+            overridePendingTransition(0, 0);
+        }
 
         // NEWTUBE(update-flow): a known update puts a dot on the You tab and a row at the top of
         // its list; the first launch after an update says so (once the feed has had its moment).
@@ -687,18 +693,22 @@ public class MobileBrowseActivity extends MobileActivity
             mFeedSkeleton.setVisibility(View.VISIBLE);
             return;
         }
-        if (mGridHiddenForSkeleton) {
-            mGridHiddenForSkeleton = false;
-            mContentGrid.animate().cancel();
-            mContentGrid.setAlpha(1f); // under the skeleton, which fades away over it
-        }
+        mGridHiddenForSkeleton = false;
+        mContentGrid.animate().cancel();
+        mContentGrid.setAlpha(1f);
+        mContentGrid.setVisibility(View.VISIBLE);
         if (mFeedSkeleton.getVisibility() != View.VISIBLE) {
+            mContentGrid.setAlpha(1f);
+            mGridHiddenForSkeleton = false;
             return;
         }
         if (mCurrentVideos.isEmpty()) {
             mFeedSkeleton.animate().cancel();
             mFeedSkeleton.setVisibility(View.GONE);
             mFeedSkeleton.setAlpha(1f);
+            mContentGrid.animate().cancel();
+            mContentGrid.setAlpha(1f);
+            mGridHiddenForSkeleton = false;
             return;
         }
         // Issue #20: each page of a loading feed says "hide" again (3-8 times a page), and each call
@@ -789,6 +799,10 @@ public class MobileBrowseActivity extends MobileActivity
         mFeedSkeleton.animate().cancel();
         mFeedSkeleton.setVisibility(View.GONE);
         mFeedSkeleton.setAlpha(1f);
+        mContentGrid.animate().cancel();
+        mContentGrid.setAlpha(1f);
+        mContentGrid.setVisibility(View.VISIBLE);
+        mGridHiddenForSkeleton = false;
     };
 
     // ---------------------------------------------------------------------------------
@@ -1414,7 +1428,15 @@ public class MobileBrowseActivity extends MobileActivity
 
         mContentGrid.setLayoutManager(mLayoutManager);
         mSegment = new ShortsSegment(filter -> {
+            if (isDownloadsSectionShowing()) {
+                mErrorContainer.setVisibility(View.GONE);
+                mContentGrid.setVisibility(View.VISIBLE);
+                mContentGrid.setAlpha(1f);
+            }
             submitGrid();
+            if (isDownloadsSectionShowing() && mCurrentVideos.isEmpty()) {
+                showDownloadsEmptyState();
+            }
             mContentGrid.scrollToPosition(0);
         });
         mFeedAdapter = new androidx.recyclerview.widget.ConcatAdapter(mStrip, mSegment, mAdapter);
@@ -1475,9 +1497,9 @@ public class MobileBrowseActivity extends MobileActivity
                 maybeTriggerPagination();
             }
         });
-        // MEETUBE(home autoplay): the centred Home card plays muted, as on YouTube.
-        mPreview = new HomePreview(mContentGrid, () -> isHomeChip(mCurrentSectionId) && !mYouShowing
-                && !mRowsShown && getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        // MEETUBE(home autoplay): card plays muted, as on YouTube.
+        mPreview = new HomePreview(mContentGrid, () -> mCurrentSectionId != MediaGroup.TYPE_SHORTS && !mYouShowing
+                && getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                 && (mMiniPlayerBar == null || mMiniPlayerBar.getVisibility() != View.VISIBLE));
         mAdapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
             @Override
@@ -1622,6 +1644,27 @@ public class MobileBrowseActivity extends MobileActivity
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         // Cast picker's local-network gate (the POST_NOTIFICATIONS request needs no follow-up).
         CastPickerLauncher.handlePermissionResult(this, requestCode, CastPickerLauncher::presentPlain);
+        if (requestCode == 201 && grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            refreshFeed();
+        }
+    }
+
+    public void checkAndRequestStoragePermission() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    || checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        android.Manifest.permission.READ_MEDIA_AUDIO,
+                        android.Manifest.permission.READ_MEDIA_VIDEO
+                }, 201);
+            }
+        } else {
+            if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        android.Manifest.permission.READ_EXTERNAL_STORAGE
+                }, 201);
+            }
+        }
     }
 
     /**
@@ -2951,6 +2994,19 @@ public class MobileBrowseActivity extends MobileActivity
         updateGridSpanCount(computeSpanCount());
         showShortsTab(sectionId == MediaGroup.TYPE_SHORTS);
 
+        // MEETUBE(blank-fix): if the section painted with no content, fill it immediately.
+        // Downloads: sync from the in-memory registry right now (no async round-trip needed).
+        // Other sections: show the skeleton so the user sees loading feedback instead of a blank.
+        if (mCurrentVideos.isEmpty()) {
+            if (sectionId == VideoDownloads.SECTION_ID) {
+                onDownloadsChanged(); // populates from DownloadsBridge synchronously
+            } else if (sectionId != MediaGroup.TYPE_SHORTS) {
+                // Shorts has its own spinner; other sections get the card skeleton.
+                mProgressShowing = true;
+                setSkeletonVisible(true);
+            }
+        }
+
         if (mPresenter != null) {
             mPresenter.onSectionFocused(sectionId);
         }
@@ -2993,6 +3049,7 @@ public class MobileBrowseActivity extends MobileActivity
         markLiveChannels();
         mContentGrid.animate().cancel();
         mContentGrid.setAlpha(1f);
+        mGridHiddenForSkeleton = false; // MEETUBE(blank-fix): cancel any pending FrameGate alpha=0
         if (switched) {
             // NEWTUBE(motion): another section is a new page, not an edit of the old one. Through
             // the item animator it played as a shuffle (Pixel 9, History -> Home: the old cards
@@ -3059,6 +3116,7 @@ public class MobileBrowseActivity extends MobileActivity
             return;
         }
 
+        video.fromMeeTube = true;
         mPresenter.onVideoItemSelected(video);
 
         long preview = mPreview != null ? mPreview.continueMs(video) : 0; // MEETUBE(issue #320)
@@ -3257,8 +3315,52 @@ public class MobileBrowseActivity extends MobileActivity
             return true;
         }
 
+        if (isDownloadsSectionShowing() && video != null && (video.isLocal() || (video.videoId != null && video.videoId.startsWith("local_")))) {
+            new androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle(video.title)
+                    .setItems(new CharSequence[]{"Delete from device"}, (dialog, which) -> {
+                        boolean ok = LocalMediaScanner.deleteLocalMedia(this, video.localUri);
+                        if (!ok && LocalMediaScanner.needsSdCardAccess(this, video.localUri)) {
+                            mPendingSdDeleteVideo = video;
+                            Intent intent = LocalMediaScanner.buildSdCardAccessIntent(this, video.localUri);
+                            if (intent != null) {
+                                startActivityForResult(intent, REQ_SD_DELETE);
+                                return;
+                            }
+                        }
+                        com.newtube.mobile.ui.common.MobileSnackbar.show(this, ok ? "Deleted from device" : "Could not delete file");
+                        if (ok) {
+                            mCurrentVideos.remove(video);
+                            submitGrid();
+                        }
+                    })
+                    .show();
+            return true;
+        }
+
         mPresenter.onVideoItemLongClicked(video);
         return true;
+    }
+
+    private static final int REQ_SD_DELETE = 9412;
+    private Video mPendingSdDeleteVideo;
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SD_DELETE && resultCode == RESULT_OK && data != null) {
+            LocalMediaScanner.saveSdCardTreeUri(this, data);
+            if (mPendingSdDeleteVideo != null) {
+                Video v = mPendingSdDeleteVideo;
+                mPendingSdDeleteVideo = null;
+                boolean ok = LocalMediaScanner.deleteLocalMedia(this, v.localUri);
+                com.newtube.mobile.ui.common.MobileSnackbar.show(this, ok ? "Deleted from device" : "Could not delete file");
+                if (ok) {
+                    mCurrentVideos.remove(v);
+                    submitGrid();
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------
@@ -3286,11 +3388,19 @@ public class MobileBrowseActivity extends MobileActivity
         }
         boolean switched = mSegmentSectionId != mCurrentSectionId;
         mSegmentSectionId = mCurrentSectionId;
+        mSegment.setDownloadsMode(isDownloadsSectionShowing());
         mSegment.show(isSegmentSection(), switched);
     }
 
     /** The cards the pill lets through. */
     private List<Video> segmented(List<Video> videos) {
+        if (isDownloadsSectionShowing() && mSegment != null && mSegment.isDownloadsMode()) {
+            if (mSegment.filter() == 1) {
+                checkAndRequestStoragePermission();
+                return LocalMediaScanner.scanVideos(this);
+            }
+            return new ArrayList<>(videos);
+        }
         List<Video> shown = new ArrayList<>(videos.size());
         int filter = mSegment != null && isSegmentSection() ? mSegment.filter() : ShortsSegment.ALL;
         for (Video video : videos) {
@@ -3870,30 +3980,22 @@ public class MobileBrowseActivity extends MobileActivity
             return;
         }
 
-        List<DownloadItem> items = new ArrayList<>();
-        for (DownloadItem item : DownloadRegistry.instance(this).itemsNewestFirst()) {
-            if (!item.song) items.add(item); // MeeTune's songs are not on this page
-        }
-        Set<String> shown = new HashSet<>();
-        for (Video card : downloadCards()) {
-            shown.add(card.downloadId);
-        }
-        boolean sameSet = items.size() == shown.size();
-        if (sameSet) {
-            for (int i = 0; i < items.size(); i++) {
-                if (!shown.contains(items.get(i).id)) {
-                    sameSet = false;
-                    break;
-                }
-            }
-        }
-
-        if (sameSet) {
-            VideoGroup sync = VideoGroup.from(DownloadsBridge.instance(this).syncCards());
-            sync.setAction(VideoGroup.ACTION_SYNC);
-            updateSection(sync);
+        List<Video> freshCards = DownloadsBridge.instance(this).listSectionVideos();
+        mCurrentVideos.clear();
+        mCurrentVideos.addAll(freshCards);
+        // MEETUBE(blank-fix): reset skeleton flag so grid is always visible after downloads change
+        mGridHiddenForSkeleton = false;
+        mContentGrid.animate().cancel();
+        mContentGrid.setAlpha(1f);
+        mContentGrid.setVisibility(View.VISIBLE);
+        submitGrid();
+        if (mCurrentVideos.isEmpty()) {
+            showDownloadsEmptyState();
         } else {
-            mPresenter.refresh(false);
+            setSkeletonVisible(false);
+            mErrorContainer.setVisibility(View.GONE);
+            mContentGrid.setVisibility(View.VISIBLE);
+            mContentGrid.setAlpha(1f);
         }
     }
 
@@ -3913,8 +4015,18 @@ public class MobileBrowseActivity extends MobileActivity
     private void showDownloadsEmptyState() {
         setSkeletonVisible(false);
         mContentSwipe.setRefreshing(false);
-        mContentGrid.setVisibility(View.GONE);
-        mErrorContainer.setVisibility(View.VISIBLE);
+        mContentGrid.animate().cancel();
+        mContentGrid.setAlpha(1f);
+        mContentGrid.setVisibility(View.VISIBLE);
+        mGridHiddenForSkeleton = false;
+        updateSegment();
+        boolean showingLocal = mSegment != null && mSegment.filter() == 1;
+        mErrorContainer.setVisibility(showingLocal ? View.GONE : View.VISIBLE);
+        if (mErrorContainer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) mErrorContainer.getLayoutParams();
+            lp.topMargin = (int) (116 * getResources().getDisplayMetrics().density);
+            mErrorContainer.setLayoutParams(lp);
+        }
         mErrorIcon.setVisibility(View.VISIBLE);
         mErrorMessage.setText(R.string.mobile_downloads_empty);
         mErrorAction.setVisibility(View.GONE);
@@ -4149,6 +4261,12 @@ public class MobileBrowseActivity extends MobileActivity
     @Override
     protected void onResume() {
         super.onResume();
+        if (getRequestedOrientation() != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        }
+        if (mCurrentSectionId == MediaGroup.TYPE_HOME && mCurrentVideos.isEmpty() && mPresenter != null && !mYouShowing) {
+            refreshFeed();
+        }
         View content = findViewById(android.R.id.content);
         if (content != null) {
             content.setTag(R.id.meetune_switching, null);
@@ -4873,10 +4991,14 @@ public class MobileBrowseActivity extends MobileActivity
             if (isDownloadsSectionShowing()) {
                 // Local cards carry their file and registry entry - not something a persisted
                 // snapshot can restore, so the section never goes through FeedCache.
+                updateSegment();
                 if (mCurrentVideos.isEmpty()) {
                     showDownloadsEmptyState();
                 } else {
                     setSkeletonVisible(false);
+                    mErrorContainer.setVisibility(View.GONE);
+                    mContentGrid.setVisibility(View.VISIBLE);
+                    mContentGrid.setAlpha(1f);
                 }
                 return;
             }
@@ -5037,6 +5159,13 @@ public class MobileBrowseActivity extends MobileActivity
     }
 
     private void submitGrid() {
+        if (!mCurrentVideos.isEmpty()) {
+            mContentGrid.setAlpha(1f);
+            mContentGrid.setVisibility(View.VISIBLE);
+            if (mErrorContainer != null && !isDownloadsSectionShowing()) {
+                mErrorContainer.setVisibility(View.GONE);
+            }
+        }
         markLiveChannels();
         mAdapter.setRanked(mCurrentSectionId == MediaGroup.TYPE_TRENDING);
         List<Video> list = segmented(mCurrentVideos);
@@ -5467,6 +5596,13 @@ public class MobileBrowseActivity extends MobileActivity
         }
 
         mErrorContainer.setVisibility(View.GONE);
+        if (mErrorContainer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) mErrorContainer.getLayoutParams();
+            if (lp.topMargin != 0) {
+                lp.topMargin = 0;
+                mErrorContainer.setLayoutParams(lp);
+            }
+        }
         mContentGrid.setVisibility(View.VISIBLE);
     }
 

@@ -231,4 +231,17 @@ public final class DownloadItem {
     private static String optString(JSONObject json, String key) {
         return json.isNull(key) ? null : json.optString(key, null);
     }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        DownloadItem that = (DownloadItem) o;
+        return java.util.Objects.equals(id, that.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return java.util.Objects.hashCode(id);
+    }
 }

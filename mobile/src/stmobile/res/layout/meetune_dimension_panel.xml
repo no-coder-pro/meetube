@@ -1,0 +1,379 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/meetune_player_dimension_panel"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="2dp"
+    android:layout_marginBottom="2dp"
+    android:orientation="vertical"
+    android:padding="4dp">
+
+        <!-- Header Row -->
+        <LinearLayout
+            android:id="@+id/dimension_header_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_player_headphones"
+                android:tint="#00D2FF" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:text="Dimension Spatial Audio"
+                android:textColor="#00D2FF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dimension_live_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_dimension_button"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:text="8D NORMAL"
+                android:textColor="#00D2FF"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/dimension_expand_btn"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginStart="6dp"
+                android:padding="2dp"
+                android:src="@drawable/ic_meetune_focus"
+                android:tint="@color/mobile_color_on_surface" />
+
+            <TextView
+                android:id="@+id/dimension_reset_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_dimension_button"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:text="Reset"
+                android:textColor="@color/mobile_color_on_surface"
+                android:textSize="9sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Presets Row: 8D NORMAL, SLOW+REVERB, NIGHTCORE -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/dimension_preset_8d"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="5dp"
+                android:background="@drawable/bg_dimension_button"
+                android:gravity="center"
+                android:text="8D NORMAL"
+                android:textColor="@color/mobile_color_on_surface"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dimension_preset_slow"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1.2"
+                android:layout_marginEnd="5dp"
+                android:background="@drawable/bg_dimension_button"
+                android:gravity="center"
+                android:text="SLOW+REVERB"
+                android:textColor="@color/mobile_color_on_surface"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dimension_preset_night"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_dimension_button"
+                android:gravity="center"
+                android:text="NIGHTCORE"
+                android:textColor="@color/mobile_color_on_surface"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Modes Row: OFF, 3D, 8D, 16D -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/dimension_mode_off"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_dimension_button"
+                android:gravity="center"
+                android:text="OFF"
+                android:textColor="@color/mobile_color_on_surface"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dimension_mode_3d"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_dimension_button"
+                android:gravity="center"
+                android:text="3D"
+                android:textColor="@color/mobile_color_on_surface"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dimension_mode_8d"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_dimension_button"
+                android:gravity="center"
+                android:text="8D"
+                android:textColor="@color/mobile_color_on_surface"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dimension_mode_16d"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_dimension_button"
+                android:gravity="center"
+                android:text="16D"
+                android:textColor="@color/mobile_color_on_surface"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Sliders & Reverb Container (Expandable) -->
+        <LinearLayout
+            android:id="@+id/dimension_sliders_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical">
+
+            <!-- Row 1: Track Speed & Voice Pitch -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Speed"
+                            android:textColor="@color/mobile_color_on_surface"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/dimension_val_speed"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="1.00x"
+                            android:textColor="#00D2FF"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/dimension_seek_speed"
+                        android:layout_width="match_parent"
+                        android:layout_height="24dp"
+                        android:max="100"
+                        android:progress="50"
+                        android:progressDrawable="@drawable/dimension_seek_bar"
+                        android:thumb="@drawable/dimension_seek_thumb"
+                        android:thumbTint="#00D2FF"
+                        android:splitTrack="false" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Pitch"
+                            android:textColor="@color/mobile_color_on_surface"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/dimension_val_pitch"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="1.00x"
+                            android:textColor="#00D2FF"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/dimension_seek_pitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="24dp"
+                        android:max="100"
+                        android:progress="50"
+                        android:progressDrawable="@drawable/dimension_seek_bar"
+                        android:thumb="@drawable/dimension_seek_thumb"
+                        android:thumbTint="#00D2FF"
+                        android:splitTrack="false" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Row 2: 8D Orbit & Deep Bass -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Orbit Speed"
+                            android:textColor="@color/mobile_color_on_surface"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/dimension_val_orbit"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0.50x"
+                            android:textColor="#00D2FF"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/dimension_seek_orbit"
+                        android:layout_width="match_parent"
+                        android:layout_height="24dp"
+                        android:max="100"
+                        android:progress="25"
+                        android:progressDrawable="@drawable/dimension_seek_bar"
+                        android:thumb="@drawable/dimension_seek_thumb"
+                        android:thumbTint="#00D2FF"
+                        android:splitTrack="false" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Deep Bass"
+                            android:textColor="@color/mobile_color_on_surface"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/dimension_val_bass"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="60%"
+                            android:textColor="#00D2FF"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/dimension_seek_bass"
+                        android:layout_width="match_parent"
+                        android:layout_height="24dp"
+                        android:max="100"
+                        android:progress="60"
+                        android:progressDrawable="@drawable/dimension_seek_bar"
+                        android:thumb="@drawable/dimension_seek_thumb"
+                        android:thumbTint="#00D2FF"
+                        android:splitTrack="false" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Row 3: Reverb Selector Button -->
+            <TextView
+                android:id="@+id/dimension_reverb_btn"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_dimension_button"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="🏛️ Reverb: Large Hall (Concert Hall) ▾"
+                android:textColor="@color/mobile_color_on_surface"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+</LinearLayout>

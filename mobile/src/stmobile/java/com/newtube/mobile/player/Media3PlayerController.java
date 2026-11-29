@@ -197,6 +197,7 @@ public class Media3PlayerController implements Player.Listener {
                     if (mAudioEffects != null) {
                         mAudioEffects.attach(audioSessionId);
                     }
+                    com.newtube.mobile.audio.spatial.Spatial8DEngine.instance().attachAudioSession(audioSessionId);
                 }
             };
     /**
@@ -1203,6 +1204,13 @@ public class Media3PlayerController implements Player.Listener {
         }
         mAudioEffects = new AudioEffects(mContext, this::setVolume);
         mAudioEffects.attach(player.getAudioSessionId());
+        com.newtube.mobile.audio.spatial.Spatial8DEngine.instance().init(mContext);
+        com.newtube.mobile.audio.spatial.Spatial8DEngine.instance().attachAudioSession(player.getAudioSessionId());
+        com.newtube.mobile.audio.spatial.Spatial8DEngine.instance().setPlaybackParamApplier((speed, pitch) -> {
+            if (mPlayer != null) {
+                mPlayer.setPlaybackParameters(new PlaybackParameters(speed, pitch));
+            }
+        });
     }
 
     public void setTrackSelector(DefaultTrackSelector trackSelector) {
@@ -1342,6 +1350,16 @@ public class Media3PlayerController implements Player.Listener {
 
     public void setVideo(Video video) {
         mVideo = new WeakReference<>(video);
+        if (video != null && video.loudness != null && PlayerTweaksData.instance(mContext).isPlayerAutoVolumeEnabled()
+                && (!MeeTune.isMusic(video) || MeeTune.loudness(mContext))) {
+            float initialGain = AudioLoudness.gain(video.loudness.getTrackDb());
+            if (initialGain > 0f) {
+                mLoudnessGain = initialGain;
+                if (mPlayer != null) {
+                    mPlayer.setVolume(Math.min(mUserVolume, 1f) * mLoudnessGain * mFadeGain);
+                }
+            }
+        }
         UsageStats.updateScreen(); // MEETUNE(stats): count the player on the new side even while it loads
     }
 

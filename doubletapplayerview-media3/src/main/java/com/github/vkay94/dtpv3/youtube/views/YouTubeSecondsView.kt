@@ -88,11 +88,14 @@ class SecondsView(context: Context, attrs: AttributeSet?) :
             field = value
         }
 
+    private var isStopped = true
+
     /**
      * Starts the triangle animation
      */
     fun start() {
         stop()
+        isStopped = false
         firstAnimator.start()
     }
 
@@ -100,6 +103,7 @@ class SecondsView(context: Context, attrs: AttributeSet?) :
      * Stops the triangle animation
      */
     fun stop() {
+        isStopped = true
         firstAnimator.cancel()
         secondAnimator.cancel()
         thirdAnimator.cancel()
@@ -146,7 +150,7 @@ class SecondsView(context: Context, attrs: AttributeSet?) :
             }
 
             doOnEnd {
-                secondAnimator.start()
+                if (!isStopped) secondAnimator.start()
             }
         }
     }
@@ -162,7 +166,7 @@ class SecondsView(context: Context, attrs: AttributeSet?) :
                 icon2.alpha = (it.animatedValue as Float)
             }
             doOnEnd {
-                thirdAnimator.start()
+                if (!isStopped) thirdAnimator.start()
             }
         }
     }
@@ -180,7 +184,7 @@ class SecondsView(context: Context, attrs: AttributeSet?) :
                 icon3.alpha = (it.animatedValue as Float)
             }
             doOnEnd {
-                fourthAnimator.start()
+                if (!isStopped) fourthAnimator.start()
             }
         }
 
@@ -197,7 +201,7 @@ class SecondsView(context: Context, attrs: AttributeSet?) :
                 icon2.alpha = 1f - (it.animatedValue as Float)
             }
             doOnEnd {
-                fifthAnimator.start()
+                if (!isStopped) fifthAnimator.start()
             }
 
         }
@@ -214,7 +218,7 @@ class SecondsView(context: Context, attrs: AttributeSet?) :
                 icon3.alpha = 1f - (it.animatedValue as Float)
             }
             doOnEnd {
-                firstAnimator.start()
+                if (!isStopped) firstAnimator.start()
             }
         }
     }

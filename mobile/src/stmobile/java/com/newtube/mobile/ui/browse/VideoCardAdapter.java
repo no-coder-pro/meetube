@@ -132,21 +132,31 @@ public class VideoCardAdapter extends ListAdapter<Video, RecyclerView.ViewHolder
 
     @Override
     public int getItemViewType(int position) {
-        // isChannel() alone also matches playlists delivered in the playlist-as-channel shape
-        // (videoId/playlistId null + a VL... channelId — the standard shape of the user
-        // Playlists section): those must stay thumbnail cards, not round-avatar channel rows.
-        Video item = getItem(position);
-        if (item.shortsShelf != null) {
-            return VIEW_TYPE_SHORTS_SHELF;
+        if (position < 0 || position >= getItemCount()) {
+            return VIEW_TYPE_VIDEO;
         }
-        if (mShortsTiles && item.belongsToShorts()) {
-            return VIEW_TYPE_SHORT_TILE;
+        try {
+            // isChannel() alone also matches playlists delivered in the playlist-as-channel shape
+            // (videoId/playlistId null + a VL... channelId — the standard shape of the user
+            // Playlists section): those must stay thumbnail cards, not round-avatar channel rows.
+            Video item = getItem(position);
+            if (item == null) {
+                return VIEW_TYPE_VIDEO;
+            }
+            if (item.shortsShelf != null) {
+                return VIEW_TYPE_SHORTS_SHELF;
+            }
+            if (mShortsTiles && item.belongsToShorts()) {
+                return VIEW_TYPE_SHORT_TILE;
+            }
+            // MEETUBE(channels): the Channels section's entries (no video behind them) are channel cards too.
+            if ((item.isChannel() && !item.isPlaylistAsChannel()) || (item.belongsToChannelUploads() && item.videoId == null)) {
+                return VIEW_TYPE_CHANNEL;
+            }
+            return mListRows && !item.belongsToShorts() ? VIEW_TYPE_VIDEO_ROW : VIEW_TYPE_VIDEO;
+        } catch (Exception e) {
+            return VIEW_TYPE_VIDEO;
         }
-        // MEETUBE(channels): the Channels section's entries (no video behind them) are channel cards too.
-        if ((item.isChannel() && !item.isPlaylistAsChannel()) || (item.belongsToChannelUploads() && item.videoId == null)) {
-            return VIEW_TYPE_CHANNEL;
-        }
-        return mListRows && !item.belongsToShorts() ? VIEW_TYPE_VIDEO_ROW : VIEW_TYPE_VIDEO;
     }
 
     /** Full-span rows (channel results) for the grid's SpanSizeLookup in multi-column layouts. */
@@ -154,8 +164,12 @@ public class VideoCardAdapter extends ListAdapter<Video, RecyclerView.ViewHolder
         if (position < 0 || position >= getItemCount()) {
             return false;
         }
-        int type = getItemViewType(position);
-        return type == VIEW_TYPE_CHANNEL || type == VIEW_TYPE_SHORTS_SHELF;
+        try {
+            int type = getItemViewType(position);
+            return type == VIEW_TYPE_CHANNEL || type == VIEW_TYPE_SHORTS_SHELF;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**
@@ -179,7 +193,13 @@ public class VideoCardAdapter extends ListAdapter<Video, RecyclerView.ViewHolder
 
     /** MEETUBE(shorts): a tall Shorts card, half a column wide in the search grid. */
     public boolean isShort(int position) {
-        return position >= 0 && position < getItemCount() && getItem(position).belongsToShorts();
+        if (position < 0 || position >= getItemCount()) return false;
+        try {
+            Video item = getItem(position);
+            return item != null && item.belongsToShorts();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @NonNull
@@ -204,14 +224,19 @@ public class VideoCardAdapter extends ListAdapter<Video, RecyclerView.ViewHolder
 
     @Override
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+        Video item = null;
+        try {
+            item = getItem(position);
+        } catch (Exception ignored) {}
+        if (item == null) return;
         if (holder instanceof ChannelViewHolder) {
-            ((ChannelViewHolder) holder).bind(getItem(position), mLongClickListener);
+            ((ChannelViewHolder) holder).bind(item, mLongClickListener);
         } else if (holder instanceof ShortTileHolder) {
-            ((ShortTileHolder) holder).bind(getItem(position));
+            ((ShortTileHolder) holder).bind(item);
         } else if (holder instanceof ShortsShelfHolder) {
-            ((ShortsShelfHolder) holder).bind(getItem(position));
+            ((ShortsShelfHolder) holder).bind(item);
         } else {
-            ((VideoViewHolder) holder).bind(getItem(position), mLongClickListener);
+            ((VideoViewHolder) holder).bind(item, mLongClickListener);
             ((VideoViewHolder) holder).bindShortsColumn(shortsColumn(position));
             ((VideoViewHolder) holder).bindRank(mRanked ? position + 1 : 0);
         }

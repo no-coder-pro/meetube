@@ -26,7 +26,9 @@ public class SplashActivity extends MotherActivity implements SplashView {
 
         mPresenter = SplashPresenter.instance(this);
         mPresenter.setView(this);
-        mPresenter.onViewInitialized();
+        if (mPresenter != null) {
+            mPresenter.onViewInitialized();
+        }
 
         //finish();
     }
@@ -44,7 +46,9 @@ public class SplashActivity extends MotherActivity implements SplashView {
             return;
         }
 
-        mPresenter.onViewInitialized();
+        if (mPresenter != null) {
+            mPresenter.onViewInitialized();
+        }
     }
 
     @Override

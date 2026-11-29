@@ -61,7 +61,6 @@ public class GlassView extends FrameLayout {
     private static final float REFRACTION_AMOUNT_DP = 24f;
     private static final float HIGHLIGHT_ANGLE = 45f;
     private static final int NOISE_ALPHA = 10; // ~4% grain
-    private static final int FALLBACK_ALPHA = 0xEB;
 
     /*
      * The two shaders below are Kyant's backdrop (github.com/Kyant0/backdrop v2.0.0,

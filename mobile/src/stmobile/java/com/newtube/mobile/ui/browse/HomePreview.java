@@ -340,7 +340,7 @@ public final class HomePreview implements HomePreviewPlayer.Callback {
             String vid = card.video().videoId;
             Long saved = sPositions.get(vid);
             long resumePos = saved != null ? saved : 0;
-            mPlayer.play(vid, resumePos);
+            mPlayer.play(card.video(), resumePos);
         }
     }
 
@@ -353,7 +353,7 @@ public final class HomePreview implements HomePreviewPlayer.Callback {
         String vid = mHolder.video().videoId;
         Long saved = sPositions.get(vid);
         long resumePos = saved != null ? saved : 0;
-        mPlayer.play(vid, resumePos);
+        mPlayer.play(mHolder.video(), resumePos);
         onFrame();
     }
 

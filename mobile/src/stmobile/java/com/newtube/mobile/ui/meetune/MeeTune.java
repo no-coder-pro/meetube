@@ -63,7 +63,7 @@ public final class MeeTune {
     }
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** Square art of the songs MeeTune showed, by video id; the player's cover. */
-    private static final Map<String, String> ART = new HashMap<>();
+    static final Map<String, String> ART = new HashMap<>();
     /** The songs MeeTune started or queued, by video id: the music player's menu (album, artist). */
     private static final Map<String, MusicApi.Item> ITEMS = new HashMap<>();
     /** A page the music player's menu asked for, opened when MeeTune is back on screen. */
@@ -78,7 +78,7 @@ public final class MeeTune {
      * one started, so the last song was saved to MeeTube's History and set aside as MeeTube's video
      * in the mini player.
      */
-    private static final java.util.Set<String> SONGS = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    static final java.util.Set<String> SONGS = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     @Nullable
     private static String sVideoId;
 
@@ -94,7 +94,16 @@ public final class MeeTune {
     }
 
     /** MeeTube to MeeTune: MeeTube blurs and dims away, MeeTune comes in out of the blur. */
+    public static boolean wasLastModeMeeTune(Context context) {
+        return prefs(context).getBoolean("last_mode_meetune", false);
+    }
+
+    public static void setLastModeMeeTune(Context context, boolean on) {
+        prefs(context).edit().putBoolean("last_mode_meetune", on).apply();
+    }
+
     public static void open(Activity from) {
+        setLastModeMeeTune(from, true);
         sHome = null; // a new Home each time MeeTune opens, never the last one again
         closeHomeHint(from); // switched once: the "tap the icon" hint has done its job
         prefetch(from); // Home loads while MeeTube blurs away
@@ -107,6 +116,7 @@ public final class MeeTune {
 
     /** MeeTune back to MeeTube, the same way round: MeeTune blurs away, MeeTube comes back into focus. */
     static void leave(Activity meetune) {
+        setLastModeMeeTune(meetune, false);
         // a playing song plays on into MeeTube, in its pill there (MeeTubeSongPill, from MiniPlayerBridge.claim)
         closeMeeTubeHint(meetune); // switched back once: its hint has done its job
         blurAway(meetune, () -> {
@@ -562,9 +572,12 @@ public final class MeeTune {
     static Video video(MusicApi.Item item) {
         Video video = Video.from(item.videoId);
         video.title = item.title;
-        video.author = artist(item.subtitle);
+        video.author = item.artist != null ? item.artist : artist(item.subtitle);
         video.cardImageUrl = item.art;
         video.playlistId = item.playlistId != null ? item.playlistId : "RDAMVM" + item.videoId;
+        if (item.videoId != null && item.videoId.startsWith("local_")) {
+            video.localUri = LocalMediaScanner.getLocalAudioPath(item.videoId);
+        }
         return video;
     }
 
@@ -792,6 +805,7 @@ public final class MeeTune {
     /** True while {@code video} is a song MeeTune started (or its radio's next one). */
     public static boolean isMusic(@Nullable Video video) {
         if (video == null) return false;
+        if (video.fromMeeTube && !video.isLocal()) return false;
         return SONGS.contains(video.videoId) || QUEUED.contains(video.videoId) || RADIO_NEXT.contains(video.videoId)
                 || (sVideoId != null && sVideoId.equals(video.videoId))
                 || (sPlaylistId != null && sPlaylistId.equals(video.playlistId));
@@ -800,7 +814,10 @@ public final class MeeTune {
     /** The player's cover: MeeTune's square art when it has it, else the video's own still. */
     public static String art(Video video) {
         String art = ART.get(video.videoId);
-        return art != null ? art : "https://i.ytimg.com/vi/" + video.videoId + "/maxresdefault.jpg";
+        if (art != null) return art;
+        if (video.cardImageUrl != null) return video.cardImageUrl;
+        if (video.videoId != null && video.videoId.startsWith("local_")) return null;
+        return "https://i.ytimg.com/vi/" + video.videoId + "/maxresdefault.jpg";
     }
 
     @Nullable

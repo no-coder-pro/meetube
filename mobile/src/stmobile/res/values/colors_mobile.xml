@@ -38,6 +38,11 @@
     <!-- A commenter's handle: brighter than the time beside it, quieter than the comment. -->
     <color name="mobile_color_comment_handle">#2E2E2E</color>
 
+    <!-- Dimension Spatial Audio tokens -->
+    <color name="mobile_color_dimension_btn">#EAEBED</color>
+    <color name="mobile_color_dimension_btn_stroke">#CCCCCC</color>
+    <color name="mobile_color_dimension_track">#D0D4DC</color>
+
     <!-- NEWTUBE(theme): tokens added with the light theme (night values in values-night). -->
     <!-- A raised card on the page: the watch page's Comments / Live chat / queue cards. -->
     <color name="mobile_color_card">#F2F2F2</color>

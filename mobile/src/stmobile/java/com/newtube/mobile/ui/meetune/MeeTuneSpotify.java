@@ -236,11 +236,26 @@ public final class MeeTuneSpotify {
                 String uri = wrap.optString("_uri", data.optString("uri"));
                 if (!uri.startsWith("spotify:playlist:")) continue;
                 String id = uri.substring(uri.lastIndexOf(':') + 1);
-                out.add(new Playlist(id, data.optString("name", id), data.optInt("count")));
+                int count = data.optInt("count", 0);
+                if (count <= 0) {
+                    count = playlistCount(context, token, id);
+                }
+                out.add(new Playlist(id, data.optString("name", id), count));
             }
             if (offset + 50 >= page.optInt("totalCount")) break;
         }
         return out;
+    }
+
+    private static int playlistCount(Context context, String token, String playlistId) {
+        try {
+            JSONObject content = obj(query(token, "fetchPlaylist", code(context, "fetchPlaylist", PLAYLIST), new JSONObject()
+                    .put("uri", "spotify:playlist:" + playlistId).put("offset", 0).put("limit", 1)
+                    .put("enableWatchFeedEntrypoint", false)), "playlistV2", "content");
+            return content != null ? Math.max(0, content.optInt("totalCount", 0)) : 0;
+        } catch (Exception ignored) {
+            return 0;
+        }
     }
 
     /** A playlist's songs, in order (episodes and local files left out). Blocking. */

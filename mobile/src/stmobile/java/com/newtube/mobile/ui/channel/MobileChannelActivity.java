@@ -1,5 +1,7 @@
 package com.newtube.mobile.ui.channel;
 
+import android.content.Intent;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -117,6 +119,7 @@ public class MobileChannelActivity extends MobileActivity
     private View mSearchBox;
     private android.widget.EditText mSearchField;
     private boolean mSearchOpen;
+    private com.newtube.mobile.ui.browse.HomePreview mPreview;
     /** MEETUBE(channel search): the searched tab as it was, put back when the search closes. */
     @Nullable
     private Section mSearchBackup;
@@ -710,9 +713,40 @@ public class MobileChannelActivity extends MobileActivity
         com.newtube.mobile.ui.common.FeedThumbnailPreloader.attach(mGrid, mAdapter);
         mGrid.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
+            public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && mPreview != null) {
+                    mPreview.schedule();
+                }
+            }
+
+            @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 // dy == 0: a layout pass changed the visible range, not the user.
                 maybeTriggerPagination(dy != 0);
+            }
+        });
+
+        mPreview = new com.newtube.mobile.ui.browse.HomePreview(mGrid, () ->
+                getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                && !com.newtube.mobile.ui.playback.MiniPlayerBridge.isActive()
+                && mGrid != null && mAdapter != null && mAdapter.getItemCount() > 0);
+
+        mAdapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+            @Override
+            public void onChanged() {
+                if (mPreview != null) mPreview.onDataChanged();
+            }
+            @Override
+            public void onItemRangeChanged(int start, int count) {
+                if (mPreview != null) mPreview.onDataChanged();
+            }
+            @Override
+            public void onItemRangeInserted(int start, int count) {
+                if (mPreview != null) mPreview.onDataChanged();
+            }
+            @Override
+            public void onItemRangeRemoved(int start, int count) {
+                if (mPreview != null) mPreview.onDataChanged();
             }
         });
     }
@@ -896,9 +930,20 @@ public class MobileChannelActivity extends MobileActivity
         if (mPresenter == null) {
             return;
         }
+        long preview = mPreview != null ? mPreview.continueMs(video) : 0;
+        if (preview > 0) {
+            video.pendingPosMs = preview;
+            video.pendingPosResume = true;
+        }
+        if (mPreview != null) {
+            mPreview.stop();
+        }
         Section active = mSections.get(mActiveSectionId);
         if (video.belongsToShorts() && active != null && active.shorts) {
             ShortsFilter.queueAround(new ArrayList<>(active.videos), video); // swipe on through the tab
+        }
+        if (video.hasVideo()) {
+            com.newtube.mobile.ui.playback.MobilePlaybackActivity.finishOldForReopen(this);
         }
         mPresenter.onVideoItemClicked(video);
     }
@@ -1299,6 +1344,9 @@ public class MobileChannelActivity extends MobileActivity
             mMiniPlayer.sync(mAnimateMiniFromPlayer);
             mAnimateMiniFromPlayer = false;
         }
+        if (mPreview != null) {
+            mPreview.schedule();
+        }
     }
 
     @Override
@@ -1330,6 +1378,9 @@ public class MobileChannelActivity extends MobileActivity
 
     @Override
     protected void onPause() {
+        if (mPreview != null) {
+            mPreview.stop();
+        }
         // NEWTUBE(motion): a docked card stays up frozen until the player covers it.
         if (mMiniPlayer != null) {
             mMiniPlayer.onHostPause();
@@ -1351,6 +1402,9 @@ public class MobileChannelActivity extends MobileActivity
 
     @Override
     protected void onDestroy() {
+        if (mPreview != null) {
+            mPreview.release();
+        }
         MiniPlayerBridge.unregisterMiniHost(this);
         mTornDown = true;
 

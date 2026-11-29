@@ -428,6 +428,22 @@
                         android:visibility="gone"
                         tools:text="1080p" />
 
+                    <TextView
+                        android:id="@+id/mobile_player_spatial_pill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:contentDescription="@string/dimension_spatial_audio"
+                        android:gravity="center"
+                        android:paddingHorizontal="9dp"
+                        android:paddingVertical="4dp"
+                        android:shadowColor="#80000000"
+                        android:shadowRadius="3"
+                        android:textColor="@android:color/white"
+                        android:textSize="12sp"
+                        android:visibility="gone"
+                        android:text="3D/8D" />
+
                     <!-- MEETUBE(fullscreen-actions): fullscreen only - hides (chevron down) or brings
                          back (chevron up) the row of actions under the seek bar. -->
                     <ImageButton

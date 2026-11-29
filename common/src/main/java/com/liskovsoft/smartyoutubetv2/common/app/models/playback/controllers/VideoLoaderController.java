@@ -264,6 +264,9 @@ public class VideoLoaderController extends BasePlayerController {
         }
 
         Video previous = mSuggestionsController.getPrevious();
+        if (previous == null && mPlaylist != null) {
+            previous = mPlaylist.getPrevious();
+        }
         if (previous != null) {
             previous.fromPrevious = true; // NEWTUBE(prev-resume): resume where the user left it
         }
@@ -280,6 +283,9 @@ public class VideoLoaderController extends BasePlayerController {
         }
 
         Video next = mSuggestionsController.getNext();
+        if (next == null && mPlaylist != null) {
+            next = mPlaylist.getNext();
+        }
 
         if (next != null) {
             openVideoInt(next);
@@ -482,6 +488,10 @@ public class VideoLoaderController extends BasePlayerController {
             return;
         }
 
+        if (current.isLocal() || (current.videoId != null && current.videoId.startsWith("local_"))) {
+            return;
+        }
+
         if (current.belongsToShorts()) {
             // MEETUBE(shorts): past the loaded shorts - never the watch page's next (a normal video);
             // keep asking while the feed's next page loads (mShortsNextRetry).
@@ -497,7 +507,7 @@ public class VideoLoaderController extends BasePlayerController {
 
         if (current.nextMediaItem != null) {
             openVideoInt(Video.from(current.nextMediaItem));
-        } else if (!current.isSynced) { // Maybe there's nothing left. E.g. when casting from phone
+        } else if (!current.isSynced && !current.isLocal() && (current.videoId == null || !current.videoId.startsWith("local_"))) { // Maybe there's nothing left. E.g. when casting from phone
             // Wait in a loop while suggestions have been loaded...
             if (showLoadingMsg) {
                 MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
@@ -520,12 +530,22 @@ public class VideoLoaderController extends BasePlayerController {
         Utils.post(mShowProgressBar);
         disposeActions();
 
-        // NEWTUBE(downloads): a downloaded video plays straight from its file. There is nothing to
+        // NEWTUBE(downloads): a downloaded or device local video plays straight from its file. There is nothing to
         // resolve and nothing to fail over to, so the whole /player path is skipped.
+        if (video.localUri == null && video.videoId != null && video.videoId.startsWith("local_")) {
+            String local = VideoDownloads.localUriFor(video.videoId);
+            if (local != null) {
+                video.localUri = local;
+            }
+        }
         if (video.isLocal()) {
             mPreMediaRetry.clear();
-            getPlayer().showProgressBar(false);
-            getPlayer().openUrlList(java.util.Collections.singletonList(video.localUri));
+            if (getPlayer() != null) {
+                getPlayer().showProgressBar(false);
+            }
+            if (video.localUri != null && getPlayer() != null) {
+                getPlayer().openUrlList(java.util.Collections.singletonList(video.localUri));
+            }
             return;
         }
 
@@ -536,7 +556,9 @@ public class VideoLoaderController extends BasePlayerController {
                 .subscribe(this::processFormatInfo,
                            error -> {
                                mPreMediaRetry.clear(); // ordinary transport-error recovery owns this failure
-                               getPlayer().showProgressBar(false);
+                               if (getPlayer() != null) {
+                                   getPlayer().showProgressBar(false);
+                               }
                                // NEWTUBE(downloads): the network path failed, but a downloaded
                                // copy of this very video is on the device - play that instead of
                                // showing an outage. Online, the download never pre-empts streaming.

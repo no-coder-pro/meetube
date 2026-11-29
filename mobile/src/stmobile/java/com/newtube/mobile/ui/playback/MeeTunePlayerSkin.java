@@ -37,11 +37,13 @@ import androidx.media3.common.MimeTypes;
 import com.bumptech.glide.Glide;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.newtube.mobile.audio.spatial.Spatial8DEngine;
 import com.newtube.mobile.ui.common.Glass;
 import com.newtube.mobile.ui.common.GlassView;
 import com.newtube.mobile.ui.common.GlowProgressBar;
 import com.newtube.mobile.ui.common.Haptics;
 import com.newtube.mobile.ui.meetune.MeeTune;
+import com.newtube.mobile.ui.meetune.MeeTuneCover;
 import com.newtube.mobile.ui.meetune.games.GamesPage;
 
 import java.util.List;
@@ -188,7 +190,7 @@ public final class MeeTunePlayerSkin {
         mElapsed = mRoot.findViewById(R.id.meetune_player_elapsed);
         mRemaining = mRoot.findViewById(R.id.meetune_player_remaining);
         mPlay = mRoot.findViewById(R.id.meetune_player_play);
-        mVolume = mRoot.findViewById(R.id.meetune_player_volume);
+        mVolume = null;
         mAudio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         mPage = mRoot.findViewById(R.id.meetune_player_lyrics_page);
         mControlsColumn = mRoot.findViewById(R.id.meetune_player_controls);
@@ -367,7 +369,7 @@ public final class MeeTunePlayerSkin {
                 if (duration > 0) mControls.seek(bar.getProgress() * duration / 1000);
             }
         });
-        if (mAudio != null) {
+        if (mAudio != null && mVolume != null) {
             // Fine-grained under the finger; the phone's volume only moves when a whole step is crossed.
             mVolume.setMax(mAudio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * VOLUME_FINE);
             mVolume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -386,6 +388,7 @@ public final class MeeTunePlayerSkin {
                 @Override public void onStopTrackingTouch(SeekBar bar) { }
             });
         }
+        initDimensionControls();
         initCanvas();
         showOutput();
         mRoot.findViewById(R.id.meetune_player_info).setOnClickListener(v ->
@@ -830,22 +833,10 @@ public final class MeeTunePlayerSkin {
     private final Runnable mHideVolumeLevel = this::hideVolumeLevel;
 
     private void hideVolumeLevel() {
-        mRoot.findViewById(R.id.meetune_player_volume_bubble).animate().alpha(0f).setDuration(260).start();
     }
 
     /** The glass pill over the volume bar's end, with the level in percent; it glides as the level moves and fades soon after. */
     private void showVolumeLevel(SeekBar bar, int level) {
-        View bubble = mRoot.findViewById(R.id.meetune_player_volume_bubble);
-        TextView text = mRoot.findViewById(R.id.meetune_player_volume_level);
-        text.setText(String.format(Locale.getDefault(), "%d%%", Math.round(100f * level / Math.max(1, bar.getMax()))));
-        bubble.removeCallbacks(mHideVolumeLevel);
-        // Sticks to the finger: placed at once each move (an animation per move trailed behind the drag).
-        int left = bar.getPaddingLeft();
-        float x = left + (bar.getWidth() - left - bar.getPaddingRight()) * (float) level / Math.max(1, bar.getMax())
-                - bubble.getWidth() / 2f;
-        bubble.setTranslationX(Math.max(0f, Math.min(x, bar.getWidth() - bubble.getWidth())));
-        if (bubble.getAlpha() < 1f) bubble.animate().alpha(1f).setDuration(120).start();
-        bubble.postDelayed(mHideVolumeLevel, 1100);
     }
 
     /**
@@ -1254,7 +1245,7 @@ public final class MeeTunePlayerSkin {
             images().load(MeeTune.art(video)).into((ImageView) mRoot.findViewById(R.id.meetune_player_head_art));
             fetchLyrics(video);
             reloadCanvas(video);
-            if (mRoot.getContext() instanceof android.app.Activity) {
+            if (mRoot.getContext() instanceof android.app.Activity && (video.videoId == null || !video.videoId.startsWith("local_"))) {
                 MeeTune.learn((android.app.Activity) mRoot.getContext(), video); // the menu's Open album, Open artist
                 MeeTune.checkLike((android.app.Activity) mRoot.getContext(), video.videoId, this::update); // the heart
                 MeeTune.remember(mRoot.getContext(), video); // MeeTune's own History
@@ -1268,10 +1259,12 @@ public final class MeeTunePlayerSkin {
                     ? "https://i.ytimg.com/vi/" + video.videoId + "/hqdefault.jpg" : MeeTune.art(video);
             String fallback = "https://i.ytimg.com/vi/" + video.videoId + "/hqdefault.jpg";
             com.bumptech.glide.RequestManager images = images();
-            com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> cover = images.load(art)
-                    .error(images.load(fallback));
-            if (art.startsWith("https://i.ytimg.com/")) { // a video's big thumbnail: its small one first, quick
-                cover = cover.thumbnail(images.load("https://i.ytimg.com/vi/" + video.videoId + "/mqdefault.jpg"));
+            com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> cover = images.load(art);
+            if (art != null && art.startsWith("https://i.ytimg.com/")) { // a video's big thumbnail: its small one first, quick
+                cover = cover.error(images.load(fallback))
+                        .thumbnail(images.load("https://i.ytimg.com/vi/" + video.videoId + "/mqdefault.jpg"));
+            } else if (art == null) {
+                cover = cover.placeholder(new MeeTuneCover(video.getTitle()));
             }
             // The cover fills the square at the top; a wide thumbnail (a song with no album art) is cropped
             // to its middle, where a Topic song keeps its album art.
@@ -2394,7 +2387,7 @@ public final class MeeTunePlayerSkin {
         mLike.setImageResource(star);
         mHeadLike.setImageResource(star);
         followLyrics(position);
-        if (mAudio != null && !mVolume.isPressed()) { // the keys moved it, or the drag ended between steps
+        if (mAudio != null && mVolume != null && !mVolume.isPressed()) { // the keys moved it, or the drag ended between steps
             int step = mAudio.getStreamVolume(AudioManager.STREAM_MUSIC);
             if (Math.round((float) mVolume.getProgress() / VOLUME_FINE) != step) mVolume.setProgress(step * VOLUME_FINE);
         }
@@ -2838,5 +2831,236 @@ public final class MeeTunePlayerSkin {
             arrow.draw(canvas);
             canvas.restoreToCount(save);
         }
+    }
+
+    private void initDimensionControls() {
+        View panel = mRoot.findViewById(R.id.meetune_player_dimension_panel);
+        if (panel == null) return;
+
+        TextView liveBadge = mRoot.findViewById(R.id.dimension_live_badge);
+        View expandBtn = mRoot.findViewById(R.id.dimension_expand_btn);
+        View resetBtn = mRoot.findViewById(R.id.dimension_reset_btn);
+        View slidersContainer = mRoot.findViewById(R.id.dimension_sliders_container);
+
+        TextView preset8d = mRoot.findViewById(R.id.dimension_preset_8d);
+        TextView presetSlow = mRoot.findViewById(R.id.dimension_preset_slow);
+        TextView presetNight = mRoot.findViewById(R.id.dimension_preset_night);
+
+        TextView modeOff = mRoot.findViewById(R.id.dimension_mode_off);
+        TextView mode3d = mRoot.findViewById(R.id.dimension_mode_3d);
+        TextView mode8d = mRoot.findViewById(R.id.dimension_mode_8d);
+        TextView mode16d = mRoot.findViewById(R.id.dimension_mode_16d);
+
+        SeekBar seekSpeed = mRoot.findViewById(R.id.dimension_seek_speed);
+        SeekBar seekPitch = mRoot.findViewById(R.id.dimension_seek_pitch);
+        SeekBar seekOrbit = mRoot.findViewById(R.id.dimension_seek_orbit);
+        SeekBar seekBass = mRoot.findViewById(R.id.dimension_seek_bass);
+
+        TextView valSpeed = mRoot.findViewById(R.id.dimension_val_speed);
+        TextView valPitch = mRoot.findViewById(R.id.dimension_val_pitch);
+        TextView valOrbit = mRoot.findViewById(R.id.dimension_val_orbit);
+        TextView valBass = mRoot.findViewById(R.id.dimension_val_bass);
+
+        TextView reverbBtn = mRoot.findViewById(R.id.dimension_reverb_btn);
+
+        Spatial8DEngine engine = Spatial8DEngine.instance();
+
+        if (expandBtn != null && slidersContainer != null) {
+            expandBtn.setOnClickListener(v -> {
+                boolean isVis = slidersContainer.getVisibility() == View.VISIBLE;
+                slidersContainer.setVisibility(isVis ? View.GONE : View.VISIBLE);
+                expandBtn.animate().rotation(isVis ? 180f : 0f).setDuration(200).start();
+            });
+        }
+
+        Runnable updateUi = () -> {
+            Spatial8DEngine.AudioMode mode = engine.getMode();
+            Spatial8DEngine.AudioPreset preset = engine.getPreset();
+
+            int textNormal = androidx.core.content.ContextCompat.getColor(mRoot.getContext(), R.color.mobile_color_on_surface);
+
+            if (preset8d != null) {
+                boolean sel = (preset == Spatial8DEngine.AudioPreset.NORMAL && mode != Spatial8DEngine.AudioMode.OFF);
+                preset8d.setTextColor(sel ? 0xFF00D2FF : textNormal);
+                preset8d.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+            }
+            if (presetSlow != null) {
+                boolean sel = (preset == Spatial8DEngine.AudioPreset.SLOWED_REVERB && mode != Spatial8DEngine.AudioMode.OFF);
+                presetSlow.setTextColor(sel ? 0xFFBA68C8 : textNormal);
+                presetSlow.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+            }
+            if (presetNight != null) {
+                boolean sel = (preset == Spatial8DEngine.AudioPreset.NIGHTCORE && mode != Spatial8DEngine.AudioMode.OFF);
+                presetNight.setTextColor(sel ? 0xFFFF4081 : textNormal);
+                presetNight.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+            }
+
+            if (modeOff != null) {
+                boolean sel = (mode == Spatial8DEngine.AudioMode.OFF);
+                modeOff.setTextColor(sel ? 0xFFFF5252 : textNormal);
+                modeOff.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+            }
+            if (mode3d != null) {
+                boolean sel = (mode == Spatial8DEngine.AudioMode.MODE_3D);
+                mode3d.setTextColor(sel ? 0xFF00E5FF : textNormal);
+                mode3d.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+            }
+            if (mode8d != null) {
+                boolean sel = (mode == Spatial8DEngine.AudioMode.MODE_8D);
+                mode8d.setTextColor(sel ? 0xFF00E5FF : textNormal);
+                mode8d.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+            }
+            if (mode16d != null) {
+                boolean sel = (mode == Spatial8DEngine.AudioMode.MODE_16D);
+                mode16d.setTextColor(sel ? 0xFF00E5FF : textNormal);
+                mode16d.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+            }
+
+            if (liveBadge != null) {
+                if (mode == Spatial8DEngine.AudioMode.OFF) {
+                    liveBadge.setText("OFF");
+                    liveBadge.setTextColor(0x80FFFFFF);
+                } else if (preset == Spatial8DEngine.AudioPreset.SLOWED_REVERB) {
+                    liveBadge.setText("SLOW+REVERB");
+                    liveBadge.setTextColor(0xFFBA68C8);
+                } else if (preset == Spatial8DEngine.AudioPreset.NIGHTCORE) {
+                    liveBadge.setText("NIGHTCORE");
+                    liveBadge.setTextColor(0xFFFF4081);
+                } else {
+                    liveBadge.setText(mode == Spatial8DEngine.AudioMode.MODE_3D ? "3D" : (mode == Spatial8DEngine.AudioMode.MODE_16D ? "16D" : "8D NORMAL"));
+                    liveBadge.setTextColor(0xFF00D2FF);
+                }
+            }
+
+            if (seekSpeed != null) {
+                float spd = engine.getTrackSpeed();
+                int prog = Math.round((spd - 0.5f) / 1.5f * 100f);
+                seekSpeed.setProgress(Math.max(0, Math.min(100, prog)));
+                if (valSpeed != null) valSpeed.setText(String.format(java.util.Locale.US, "%.2fx", spd));
+            }
+            if (seekPitch != null) {
+                float pit = engine.getVoicePitch();
+                int prog = Math.round((pit - 0.5f) / 1.0f * 100f);
+                seekPitch.setProgress(Math.max(0, Math.min(100, prog)));
+                if (valPitch != null) valPitch.setText(String.format(java.util.Locale.US, "%.2fx", pit));
+            }
+            if (seekOrbit != null) {
+                float orb = engine.getSpeedMultiplier() * 0.5f;
+                int prog = Math.round(orb / 1.5f * 100f);
+                seekOrbit.setProgress(Math.max(0, Math.min(100, prog)));
+                if (valOrbit != null) valOrbit.setText(String.format(java.util.Locale.US, "%.2fx", orb));
+            }
+            if (seekBass != null) {
+                int bass = engine.getBassStrength();
+                seekBass.setProgress(Math.max(0, Math.min(100, bass / 10)));
+                if (valBass != null) valBass.setText((bass / 10) + "%");
+            }
+            if (reverbBtn != null) {
+                reverbBtn.setText("🏛️ Reverb: " + engine.getReverbPresetName() + " ▾");
+                reverbBtn.setBackgroundResource(R.drawable.bg_dimension_button);
+            }
+            engine.saveState(mRoot.getContext());
+        };
+
+        if (resetBtn != null) {
+            resetBtn.setOnClickListener(v -> {
+                engine.resetToDefaults(mRoot.getContext());
+                updateUi.run();
+            });
+        }
+
+        if (preset8d != null) preset8d.setOnClickListener(v -> {
+            engine.applyPreset(Spatial8DEngine.AudioPreset.NORMAL);
+            updateUi.run();
+        });
+        if (presetSlow != null) presetSlow.setOnClickListener(v -> {
+            engine.applyPreset(Spatial8DEngine.AudioPreset.SLOWED_REVERB);
+            updateUi.run();
+        });
+        if (presetNight != null) presetNight.setOnClickListener(v -> {
+            engine.applyPreset(Spatial8DEngine.AudioPreset.NIGHTCORE);
+            updateUi.run();
+        });
+
+        if (modeOff != null) modeOff.setOnClickListener(v -> {
+            engine.setMode(Spatial8DEngine.AudioMode.OFF);
+            updateUi.run();
+        });
+        if (mode3d != null) mode3d.setOnClickListener(v -> {
+            engine.setMode(Spatial8DEngine.AudioMode.MODE_3D);
+            updateUi.run();
+        });
+        if (mode8d != null) mode8d.setOnClickListener(v -> {
+            engine.setMode(Spatial8DEngine.AudioMode.MODE_8D);
+            updateUi.run();
+        });
+        if (mode16d != null) mode16d.setOnClickListener(v -> {
+            engine.setMode(Spatial8DEngine.AudioMode.MODE_16D);
+            updateUi.run();
+        });
+
+        if (seekSpeed != null) {
+            seekSpeed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (fromUser) {
+                        float spd = 0.5f + (progress / 100f) * 1.5f;
+                        engine.setTrackSpeed(spd);
+                        if (valSpeed != null) valSpeed.setText(String.format(java.util.Locale.US, "%.2fx", spd));
+                    }
+                }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
+        }
+        if (seekPitch != null) {
+            seekPitch.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (fromUser) {
+                        float pit = 0.5f + (progress / 100f) * 1.0f;
+                        engine.setVoicePitch(pit);
+                        if (valPitch != null) valPitch.setText(String.format(java.util.Locale.US, "%.2fx", pit));
+                    }
+                }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
+        }
+        if (seekOrbit != null) {
+            seekOrbit.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (fromUser) {
+                        float orb = (progress / 100f) * 1.5f;
+                        engine.setSpeedMultiplier(orb * 2.0f);
+                        if (valOrbit != null) valOrbit.setText(String.format(java.util.Locale.US, "%.2fx", orb));
+                    }
+                }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
+        }
+        if (seekBass != null) {
+            seekBass.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (fromUser) {
+                        engine.setBassStrength(progress * 10);
+                        if (valBass != null) valBass.setText(progress + "%");
+                    }
+                }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
+        }
+
+        if (reverbBtn != null) {
+            reverbBtn.setOnClickListener(v -> {
+                com.newtube.mobile.audio.spatial.ReverbPickerSheet.show(v.getContext(), updateUi);
+            });
+        }
+
+        updateUi.run();
     }
 }

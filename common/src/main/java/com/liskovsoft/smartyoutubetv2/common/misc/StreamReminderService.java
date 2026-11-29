@@ -77,6 +77,7 @@ public class StreamReminderService implements TickleListener {
     public void startStop() {
         if (mGeneralData.getPendingStreams().isEmpty()) {
             TickleManager.instance().removeListener(this);
+            RxHelper.disposeActions(mReminderAction);
             sInstance = null;
         } else {
             TickleManager.instance().addListener(this);

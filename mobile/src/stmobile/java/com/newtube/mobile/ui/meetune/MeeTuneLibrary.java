@@ -437,37 +437,133 @@ public final class MeeTuneLibrary {
                         List<MeeTuneSpotify.Playlist> chosen = new ArrayList<>();
                         for (int i = 0; i < picked.length; i++) if (picked[i]) chosen.add(lists.get(i));
                         if (chosen.isEmpty()) return;
-                        Toast.makeText(a, a.getResources().getQuantityString(R.plurals.meetune_spotify_importing,
-                                chosen.size(), chosen.size()), Toast.LENGTH_LONG).show();
-                        Context app = a.getApplicationContext();
-                        IMPORTS.execute(() -> {
-                            for (MeeTuneSpotify.Playlist p : chosen) importOne(app, p);
-                        });
+                        startSpotifyImport(a, chosen);
                     })
                     .setNegativeButton(android.R.string.cancel, null)
                     .show();
         });
     }
 
+    private static void startSpotifyImport(Activity a, List<MeeTuneSpotify.Playlist> chosen) {
+        float dp = a.getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout box = new android.widget.LinearLayout(a);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(Math.round(22 * dp), Math.round(16 * dp), Math.round(22 * dp), Math.round(8 * dp));
+
+        android.widget.TextView nameView = new android.widget.TextView(a);
+        nameView.setTextSize(15);
+        nameView.setTypeface(null, android.graphics.Typeface.BOLD);
+        nameView.setTextColor(a.getColor(R.color.mobile_color_on_surface));
+        nameView.setText(chosen.get(0).name);
+        box.addView(nameView);
+
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
+        android.widget.LinearLayout.LayoutParams barLp = new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, Math.round(6 * dp));
+        barLp.topMargin = Math.round(14 * dp);
+        barLp.bottomMargin = Math.round(12 * dp);
+        bar.setLayoutParams(barLp);
+        bar.setIndeterminate(true);
+        bar.getProgressDrawable().setColorFilter(0xFF00D2FF, android.graphics.PorterDuff.Mode.SRC_IN);
+        box.addView(bar);
+
+        android.widget.TextView statsView = new android.widget.TextView(a);
+        statsView.setTextSize(13);
+        statsView.setTextColor(a.getColor(R.color.mobile_color_on_surface_secondary));
+        statsView.setText("Fetching tracks from Spotify...");
+        box.addView(statsView);
+
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(a, R.style.MobileAlertDialog_GlassCheck)
+                .setTitle("Importing from Spotify")
+                .setView(box)
+                .setCancelable(false)
+                .setPositiveButton("Background", (dlg, which) -> {})
+                .create();
+        dialog.show();
+
+        Context app = a.getApplicationContext();
+        IMPORTS.execute(() -> {
+            for (int idx = 0; idx < chosen.size(); idx++) {
+                MeeTuneSpotify.Playlist p = chosen.get(idx);
+                int plNum = idx + 1;
+                int plTotal = chosen.size();
+                MAIN.post(() -> {
+                    if (dialog.isShowing()) {
+                        nameView.setText(plTotal > 1 ? p.name + " (" + plNum + "/" + plTotal + ")" : p.name);
+                        bar.setIndeterminate(true);
+                        statsView.setText("Fetching tracks...");
+                    }
+                });
+                importOne(app, p, (done, foundCount, total) -> MAIN.post(() -> {
+                    if (dialog.isShowing() && total > 0) {
+                        bar.setIndeterminate(false);
+                        bar.setMax(total);
+                        bar.setProgress(done);
+                        int remaining = Math.max(0, total - done);
+                        statsView.setText("Done: " + done + " / " + total + "  •  Found: " + foundCount + "  •  Remaining: " + remaining);
+                    }
+                }));
+            }
+            MAIN.post(() -> {
+                if (dialog.isShowing() && !a.isFinishing() && !a.isDestroyed()) {
+                    dialog.dismiss();
+                }
+            });
+        });
+    }
+
+    private interface ImportProgress {
+        void onProgress(int done, int foundCount, int total);
+    }
+
     /** One Spotify playlist into its phone playlist; a toast with how many songs were found. */
-    private static void importOne(Context app, MeeTuneSpotify.Playlist from) {
+    private static void importOne(Context app, MeeTuneSpotify.Playlist from, ImportProgress progress) {
         String message;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
         try {
             List<MeeTuneSpotify.Track> tracks = MeeTuneSpotify.tracks(app, from.id);
-            List<MusicApi.Item> found = new ArrayList<>();
-            for (MeeTuneSpotify.Track t : tracks) {
-                try {
-                    MusicApi.Item song = MusicApi.findSong(app, t.title, t.artists, t.durationMs);
-                    if (song != null) found.add(song);
-                } catch (Exception ignored) {
-                    // that song's search failed: it is left out, the rest go on
+            int total = tracks.size();
+            if (total == 0) {
+                message = app.getString(R.string.meetune_spotify_imported, from.name, 0, 0);
+            } else {
+                String browseId = spotifyPlaylist(app, from);
+                @SuppressWarnings("unchecked")
+                java.util.concurrent.Future<MusicApi.Item>[] futures = new java.util.concurrent.Future[total];
+                for (int i = 0; i < total; i++) {
+                    MeeTuneSpotify.Track t = tracks.get(i);
+                    futures[i] = pool.submit(() -> {
+                        try {
+                            return MusicApi.findSong(app, t.title, t.artists, t.durationMs);
+                        } catch (Exception ignored) {
+                            return null;
+                        }
+                    });
                 }
+                List<MusicApi.Item> batch = new ArrayList<>();
+                int totalFound = 0;
+                for (int i = 0; i < total; i++) {
+                    MusicApi.Item song = null;
+                    try {
+                        song = futures[i].get();
+                    } catch (Exception ignored) {}
+                    if (song != null) {
+                        batch.add(song);
+                        totalFound++;
+                    }
+                    if (batch.size() >= 10 || (i == total - 1 && !batch.isEmpty())) {
+                        add(app, browseId, new ArrayList<>(batch));
+                        batch.clear();
+                    }
+                    if (progress != null) {
+                        progress.onProgress(i + 1, totalFound, total);
+                    }
+                }
+                message = app.getString(R.string.meetune_spotify_imported, from.name, totalFound, total);
             }
-            String browseId = spotifyPlaylist(app, from);
-            add(app, browseId, found);
-            message = app.getString(R.string.meetune_spotify_imported, from.name, found.size(), tracks.size());
         } catch (Exception e) {
             message = app.getString(R.string.meetune_spotify_import_failed);
+        } finally {
+            pool.shutdownNow();
         }
         String text = message;
         MAIN.post(() -> Toast.makeText(app, text, Toast.LENGTH_LONG).show());

@@ -1,5 +1,7 @@
 package com.newtube.mobile.downloads;
 
+import com.newtube.mobile.ui.meetune.LocalMediaScanner;
+
 import android.content.Context;
 import android.net.Uri;
 
@@ -74,21 +76,36 @@ public final class DownloadsBridge implements VideoDownloads.Handler {
     /** MEETUNE: a downloaded song's file (sound only), so MeeTune plays it from the phone; null when none is here. */
     @Nullable
     public String localSongUri(String videoId) {
+        String scannedAudio = LocalMediaScanner.getLocalAudioPath(videoId);
+        if (scannedAudio != null) {
+            return LocalMediaScanner.toLocalUri(scannedAudio);
+        }
         DownloadItem item = DownloadRegistry.instance(mContext).findDone(videoId, DownloadOption.KIND_AUDIO);
         if (item == null || item.outputUri == null) {
             return null;
         }
-        return new DownloadStorage(mContext).exists(item.outputUri) ? item.outputUri : null;
+        return new DownloadStorage(mContext).exists(item.outputUri) ? LocalMediaScanner.toLocalUri(item.outputUri) : null;
     }
 
     @Override
     @Nullable
     public String localUriFor(String videoId) {
+        String scannedVideo = LocalMediaScanner.getLocalVideoPath(videoId);
+        if (scannedVideo != null) {
+            return LocalMediaScanner.toLocalUri(scannedVideo);
+        }
+        String scannedAudio = LocalMediaScanner.getLocalAudioPath(videoId);
+        if (scannedAudio != null) {
+            return LocalMediaScanner.toLocalUri(scannedAudio);
+        }
         DownloadItem item = DownloadRegistry.instance(mContext).findDone(videoId, DownloadOption.KIND_VIDEO);
+        if (item == null || item.outputUri == null) {
+            item = DownloadRegistry.instance(mContext).findDone(videoId, DownloadOption.KIND_AUDIO);
+        }
         if (item == null || item.outputUri == null) {
             return null;
         }
-        return new DownloadStorage(mContext).exists(item.outputUri) ? item.outputUri : null;
+        return new DownloadStorage(mContext).exists(item.outputUri) ? LocalMediaScanner.toLocalUri(item.outputUri) : null;
     }
 
     private final Map<String, Boolean> mShorts = new HashMap<>();

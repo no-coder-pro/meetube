@@ -10,6 +10,7 @@ Every MeeTube release, newest first.<br>
 
 | Version | Released | Highlights |
 | :-- | :-- | :-- |
+| [**3.6.5** Swag](#365-swag) | 2026-11-29 | MeeTune, 8D Spatial Audio, SD Card & Android 8.1 fixes |
 | [**3.6.4** Swag](#364-swag) | 2026-11-27 | Coolest |
 | [**3.6.1** Fury](#361-fury) | 2026-11-25 | Refinement |
 | [**3.6.0** Sakura](#360-sakura) | 2026-11-24 | Android Auto |
@@ -53,6 +54,22 @@ Every MeeTube release, newest first.<br>
 | [**1.5.0**](#150) | 2026-10-07 | Shorts |
 | [**1.0.0**](#100) | 2026-10-07 | Floating Glass |
 
+
+## 3.6.5 Swag
+
+> **MeeTune & Stability Update**<br>
+> 📅 2026-11-29
+
+### ✨ Highlights
+
+- **MeeTune Mini-Player & Seamless Playback:** Expanding the MeeTune mini-player to the full music page keeps audio playing smoothly without pausing or dipping in volume.
+- **No More Stuck Video Thumbnails:** Fixed double-launch and morph-cancel race conditions in MeeTube/MeeTune so videos reveal immediately on first frame.
+- **Unified MeeTune Downloads & 1-Tap SD Card Delete:** Combined MeeTune and Device Music into a single list with pull-to-refresh, next/prev playlist windowing, and Android 8.1 SAF SD card deletion.
+- **Spotify Playlist Import & Track Counts:** Shows real Spotify playlist track counts with a live import progress dialog.
+- **Last Mode Persistence & Snackbar Polish:** Remembers whether you left the app in MeeTube or MeeTune on cold start, and anchors snackbars cleanly above the bottom navigation bar.
+- **8D Spatial Audio & Bug Fixes:** Fixed `Spatial8DEngine` state persistence, video playback speed reset, `ShortsSegment` chip recycling, and resource leaks.
+
+---
 
 ## 3.6.4 Swag
 

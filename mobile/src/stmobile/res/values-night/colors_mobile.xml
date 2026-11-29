@@ -21,6 +21,11 @@
     <color name="mobile_color_menu_surface">#24242A</color>
     <color name="mobile_color_comment_handle">#D1FFFFFF</color>
 
+    <!-- Dimension Spatial Audio tokens -->
+    <color name="mobile_color_dimension_btn">#2C2C34</color>
+    <color name="mobile_color_dimension_btn_stroke">#444450</color>
+    <color name="mobile_color_dimension_track">#383842</color>
+
     <!-- Tokens added with the light theme; each is what that spot used before it. -->
     <color name="mobile_color_card">#17FFFFFF</color>
     <color name="mobile_color_inverse_surface">#F5F5F7</color>

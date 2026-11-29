@@ -632,7 +632,7 @@ public class SuggestionsController extends BasePlayerController {
     }
 
     public void loadSuggestions(Video video) {
-        if (isEmbedPlayer()) {
+        if (isEmbedPlayer() || (video != null && video.isLocal())) {
             return;
         }
 
@@ -1487,7 +1487,7 @@ public class SuggestionsController extends BasePlayerController {
         if (!getPlayerTweaksData().isLikesCounterEnabled()) {
             video.likeCount = null;
             video.dislikeCount = null;
-            getPlayer().setVideo(video);
+            if (getPlayer() != null) getPlayer().setVideo(video);
             return;
         }
 
@@ -1496,7 +1496,7 @@ public class SuggestionsController extends BasePlayerController {
         // than a made-up one.
         if (!getPlayerTweaksData().isReturnYouTubeDislikeEnabled()) {
             video.dislikeCount = null;
-            getPlayer().setVideo(video);
+            if (getPlayer() != null) getPlayer().setVideo(video);
             return;
         }
 

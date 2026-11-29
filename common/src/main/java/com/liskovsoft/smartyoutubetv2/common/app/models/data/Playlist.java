@@ -72,16 +72,17 @@ public class Playlist {
             return;
         }
 
-        boolean isLastElement = !mPlaylist.isEmpty() && video.equals(mPlaylist.get(mPlaylist.size() - 1));
-
-        remove(video);
+        // MEETUBE(device-music-fix): if the video already exists in the playlist (e.g. local/device
+        // music siblings pre-populated by MeeTuneActivity), just advance the current index to it
+        // instead of removing and re-appending (which breaks next/prev ordering).
+        int existingIdx = mPlaylist.indexOf(video);
+        if (existingIdx >= 0) {
+            mCurrentIndex = existingIdx;
+            replace(mPlaylist.get(existingIdx), video);
+            return;
+        }
 
         mPlaylist.add(video);
-
-        // Replacing last element? Increase index then.
-        if (isLastElement) {
-            mCurrentIndex++;
-        }
 
         // Video opened from the browser or suggestions.
         // In this case remove all next items.

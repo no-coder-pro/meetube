@@ -503,7 +503,7 @@ public class MobileSearchActivity extends MobileActivity
                 getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                 && (mSuggestions == null || mSuggestions.getVisibility() != View.VISIBLE)
                 && (mSearchMessage == null || mSearchMessage.getVisibility() != View.VISIBLE)
-                && !MiniPlayerBridge.isActive()
+                && (findViewById(R.id.mobile_mini_player) == null || findViewById(R.id.mobile_mini_player).getVisibility() != View.VISIBLE)
                 && (mGrid != null && !mVideos.isEmpty()));
 
         mAdapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
@@ -538,6 +538,13 @@ public class MobileSearchActivity extends MobileActivity
         // Next cards' thumbnails decoded before they scroll in (no grey card + fade on a fling).
         com.newtube.mobile.ui.common.FeedThumbnailPreloader.attach(mGrid, mAdapter);
         mGrid.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && mPreview != null) {
+                    mPreview.schedule();
+                }
+            }
+
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 // dy == 0: a layout pass changed the visible range, not the user.
@@ -751,6 +758,7 @@ public class MobileSearchActivity extends MobileActivity
             addToPlaylist(video);
             return;
         }
+        video.fromMeeTube = true;
         mPresenter.onVideoItemSelected(video);
         long preview = mPreview != null ? mPreview.continueMs(video) : 0;
         if (preview > 0) {
@@ -759,6 +767,9 @@ public class MobileSearchActivity extends MobileActivity
         }
         if (video.belongsToShorts()) {
             queueShorts(video);
+        }
+        if (video.hasVideo()) {
+            com.newtube.mobile.ui.playback.MobilePlaybackActivity.finishOldForReopen(this);
         }
         mPresenter.onVideoItemClicked(video);
     }
@@ -1066,7 +1077,11 @@ public class MobileSearchActivity extends MobileActivity
             mLayoutManager.setSpanCount(
                     2 * com.newtube.mobile.ui.common.MobileGrid.computeSpanCount(newConfig));
             if (mAdapter != null && !mVideos.isEmpty()) {
-                mAdapter.submitList(gridItems()); // one column: two-up blocks; wider: Shorts rows
+                mAdapter.submitList(gridItems(), () -> {
+                    if (mPreview != null) {
+                        mPreview.schedule();
+                    }
+                }); // one column: two-up blocks; wider: Shorts rows
             }
         }
     }
@@ -1175,7 +1190,11 @@ public class MobileSearchActivity extends MobileActivity
             }
 
             mLastPaginationTriggerCount = -1; // allow pagination to fire again at the new size
-            mAdapter.submitList(gridItems());
+            mAdapter.submitList(gridItems(), () -> {
+                if (mPreview != null) {
+                    mPreview.schedule();
+                }
+            });
             NetPath.log("search-results sid=" + mSubmitSequence
                     + " action=" + group.getAction() + " incoming=" + incoming
                     + " shortsHidden=" + shortsHidden + " total=" + mVideos.size());

@@ -34,7 +34,7 @@ import okhttp3.Response;
  * music origin's SAPISIDHASH, so Home, Library and the mixes are the account's. Blocking: call from
  * a worker ({@link MeeTune#run}).
  */
-final class MusicApi {
+public final class MusicApi {
     static final String ORIGIN = "https://music.youtube.com";
     private static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -51,7 +51,7 @@ final class MusicApi {
     static final String[] FILTERS = {null, "EgWKAQIIAWoMEA4QChADEAQQCRAF", "EgWKAQIQAWoMEA4QChADEAQQCRAF",
             "EgWKAQIYAWoMEA4QChADEAQQCRAF", "EgWKAQIgAWoMEA4QChADEAQQCRAF", "EgWKAQIoAWoMEA4QChADEAQQCRAF"};
 
-    static final class Item {
+    public static final class Item {
         String title;
         /** Marked explicit (the E before its name). */
         boolean explicit;
@@ -87,7 +87,7 @@ final class MusicApi {
         }
     }
 
-    static final class Shelf {
+    public static final class Shelf {
         String title;
         final List<Item> items = new ArrayList<>();
         String moreBrowseId;
@@ -156,21 +156,30 @@ final class MusicApi {
     /**
      * A playlist comes 100 tracks at a time, the last row a continuation (issue #308): fetches the rest into the
      * first page's shelf, so the list, its search and Play all see every track.
+     * Capped to at most 2 extra pages (~300 tracks) so large/infinite playlists load instantly without high CPU, RAM and battery drain.
      */
-    private static void restOfPlaylist(Context context, JSONObject response) throws Exception {
-        JSONObject shelf = find(response.opt("contents"), "musicPlaylistShelfRenderer");
-        JSONArray tracks = shelf != null ? shelf.optJSONArray("contents") : null;
-        for (int page = 0; tracks != null && page < 50; page++) { // ponytail: 5000-track cap, page lazily if that bites
-            JSONObject last = tracks.length() > 0 ? tracks.optJSONObject(tracks.length() - 1) : null;
-            JSONObject command = obj(last, "continuationItemRenderer", "continuationEndpoint", "continuationCommand");
-            String token = command != null ? command.optString("token", null) : null;
-            if (token == null) return;
-            tracks.remove(tracks.length() - 1);
-            JSONObject more = find(post(context, "browse", new JSONObject().put("continuation", token))
-                    .opt("onResponseReceivedActions"), "appendContinuationItemsAction");
-            JSONArray items = more != null ? more.optJSONArray("continuationItems") : null;
-            for (int i = 0; items != null && i < items.length(); i++) tracks.put(items.opt(i));
-            if (items == null) return;
+    private static void restOfPlaylist(Context context, JSONObject response) {
+        try {
+            JSONObject shelf = find(response.opt("contents"), "musicPlaylistShelfRenderer");
+            JSONArray tracks = shelf != null ? shelf.optJSONArray("contents") : null;
+            for (int page = 0; tracks != null && page < 2; page++) {
+                JSONObject last = tracks.length() > 0 ? tracks.optJSONObject(tracks.length() - 1) : null;
+                JSONObject command = obj(last, "continuationItemRenderer", "continuationEndpoint", "continuationCommand");
+                String token = command != null ? command.optString("token", null) : null;
+                if (token == null) return;
+                tracks.remove(tracks.length() - 1);
+                JSONObject contResponse = post(context, "browse", new JSONObject().put("continuation", token));
+                JSONObject more = find(contResponse.opt("onResponseReceivedActions"), "appendContinuationItemsAction");
+                JSONArray items = more != null ? more.optJSONArray("continuationItems") : null;
+                if (items == null) {
+                    JSONObject contShelf = obj(contResponse, "continuationContents", "musicPlaylistShelfContinuation");
+                    if (contShelf != null) items = contShelf.optJSONArray("contents");
+                }
+                for (int i = 0; items != null && i < items.length(); i++) tracks.put(items.opt(i));
+                if (items == null || items.length() == 0) return;
+            }
+        } catch (Exception ignored) {
+            // Continuation failed or timed out: keep already loaded tracks
         }
     }
 

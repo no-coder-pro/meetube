@@ -121,7 +121,7 @@ public class RelatedVideoAdapter extends ListAdapter<Video, RelatedVideoAdapter.
         Video video = getItem(position);
         boolean isCurrent = mCurrentVideoId != null && video != null
                 && mCurrentVideoId.equals(video.videoId);
-        holder.bind(video, isCurrent);
+        holder.bind(video, isCurrent, mCards);
     }
 
     @Override
@@ -200,7 +200,7 @@ public class RelatedVideoAdapter extends ListAdapter<Video, RelatedVideoAdapter.
             }
         }
 
-        void bind(Video video, boolean isCurrent) {
+        void bind(Video video, boolean isCurrent, boolean isCard) {
             mVideo = video;
             Context context = itemView.getContext();
 
@@ -224,7 +224,7 @@ public class RelatedVideoAdapter extends ListAdapter<Video, RelatedVideoAdapter.
 
             bindBadge(video, isCurrent);
             bindProgress(video);
-            bindThumbnail(context, video);
+            bindThumbnail(context, video, isCard);
         }
 
         private void bindBadge(Video video, boolean isCurrent) {
@@ -264,14 +264,15 @@ public class RelatedVideoAdapter extends ListAdapter<Video, RelatedVideoAdapter.
             }
         }
 
-        private void bindThumbnail(Context context, Video video) {
+        private void bindThumbnail(Context context, Video video, boolean isCard) {
             int thumbQuality = MainUIData.instance(context).getThumbQuality();
             String thumbnailUrl = ClickbaitRemover.updateThumbnail(video, thumbQuality);
 
             // NEWTUBE(net): downsampling happens on the DEVICE, so a 640px sddefault still crosses the
             // wire in full before Glide throws most of it away. Ask the CDN for the row's actual size
             // instead: 12 of these bind at once and the difference is ~1.3 MB vs ~300 KB per open.
-            thumbnailUrl = ClickbaitRemover.fitThumbnail(thumbnailUrl, relatedThumbWidthPx(context));
+            int targetWidth = isCard ? context.getResources().getDisplayMetrics().widthPixels : 480;
+            thumbnailUrl = ClickbaitRemover.fitThumbnail(thumbnailUrl, Math.max(targetWidth, 480));
 
             // SCROLL-JANK FIX: opaque JPEG thumbs -> RGB_565 halves decode + GPU upload. The thumb view
             // is fixed-dp-sized, so Glide already downsamples to it (no override needed). Only build the
@@ -293,12 +294,6 @@ public class RelatedVideoAdapter extends ListAdapter<Video, RelatedVideoAdapter.
             }
 
             request.into(mThumbnail);
-        }
-
-        /** Row thumb width in real pixels, so the CDN rendition is chosen for THIS screen's density. */
-        private int relatedThumbWidthPx(Context context) {
-            return context.getResources().getDimensionPixelSize(
-                    R.dimen.mobile_watch_related_thumb_width);
         }
 
         void unbind() {

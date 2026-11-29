@@ -35,7 +35,6 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
  * the view's next video).
  */
 public final class SeekFilmstrip extends View {
-    private final float mDp = getResources().getDisplayMetrics().density;
     private final Paint mFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mBitmap = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final SparseArray<Bitmap> mSheets = new SparseArray<>();

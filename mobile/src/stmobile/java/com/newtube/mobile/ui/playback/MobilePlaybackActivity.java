@@ -630,6 +630,7 @@ public class MobilePlaybackActivity extends MobileActivity
     /** The PiP headphones closed the window: its exit is not a dismiss, the audio plays on. */
     private boolean mPipToAudio;
     private ImageButton mAudioButton;
+    private TextView mSpatialPill;
     /** The thumbnail shown in the video's place while {@link #mAudioOnly}; built on first use. */
     @Nullable private View mAudioCover;
     @Nullable private ImageView mAudioCoverArt;
@@ -852,10 +853,36 @@ public class MobilePlaybackActivity extends MobileActivity
         }
     }
 
+    private boolean mBeingReplacedForReopen;
+
+    public static void finishOldForReopen(android.app.Activity caller) {
+        if (Build.VERSION.SDK_INT >= 29 || caller == null) {
+            return;
+        }
+        Object existing = PlaybackPresenter.instance(caller).getView();
+        if (existing instanceof MobilePlaybackActivity && existing != caller
+                && !((MobilePlaybackActivity) existing).isFinishing()) {
+            MobilePlaybackActivity old = (MobilePlaybackActivity) existing;
+            old.mBeingReplacedForReopen = true;
+            // Release the old ExoPlayer synchronously before the new video/player starts so it
+            // neither ducks AudioFocus nor saves the old song's timestamp onto the new song.
+            old.destroyPlayerObjects();
+            old.finishReally(false);
+            old.overridePendingTransition(0, 0);
+        }
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         cancelClose();
         super.onNewIntent(intent);
+        if (!mIsInPip) {
+            resetMorph();
+            reattachVideoTexture();
+            if (mContainer != null) {
+                mContainer.setVisibility(View.VISIBLE);
+            }
+        }
         // REORDER_TO_FRONT reuses this instance after mini mode. The pending card snapshot means
         // this is a new feed selection, not a plain mini-card expansion.
         if (PlayerTransitionBridge.hasPending()) {
@@ -963,6 +990,10 @@ public class MobilePlaybackActivity extends MobileActivity
         mActionsRow = findViewById(R.id.mobile_player_actions);
         mActionsToggle = findViewById(R.id.mobile_player_actions_toggle);
         mSpeedPill = findViewById(R.id.mobile_player_speed_pill);
+        mSpatialPill = findViewById(R.id.mobile_player_spatial_pill);
+        if (mSpatialPill != null) {
+            mSpatialPill.setOnClickListener(v -> com.newtube.mobile.audio.spatial.DimensionSpatialSheet.show(this));
+        }
         mQualityPill = findViewById(R.id.mobile_player_quality_pill);
         mSpeedPill.setOnClickListener(v -> showSpeedSheet());
         mQualityPill.setOnClickListener(v -> showQualitySheet());
@@ -1055,13 +1086,13 @@ public class MobilePlaybackActivity extends MobileActivity
             com.newtube.mobile.ui.common.GlassDrawable.applyButton(control, videoGlass, 0, true);
         }
         // the time keeps its see-through pill in every style, Minimal too, and so do speed and quality
-        for (View pill : new View[] {time, mSpeedPill, mQualityPill}) {
+        for (View pill : new View[] {time, mSpeedPill, mQualityPill, mSpatialPill}) {
             com.newtube.mobile.ui.common.GlassDrawable.apply(pill, videoGlass, 0);
         }
         if (videoGlass != null) {
             mGlassControls = new View[] {mBackButton, mAudioButton, mCastButton, mSubtitlesButton, mMoreButton,
                     mPrevButton, mNextButton, mFullscreenButton, mActionsToggle, mPlayPauseButton, time, mActionsRow,
-                    mPlayerLock, mPlayerUnlock, mSpeedPill, mQualityPill};
+                    mPlayerLock, mPlayerUnlock, mSpeedPill, mQualityPill, mSpatialPill};
         }
         mDebugViewGroup = findViewById(R.id.mobile_player_debug);
 
@@ -2555,6 +2586,13 @@ public class MobilePlaybackActivity extends MobileActivity
             });
         } else {
             MiniPlayerBridge.foldHostCard(null);
+            if (!mIsInPip) {
+                resetMorph();
+                reattachVideoTexture();
+                if (mContainer != null) {
+                    mContainer.setVisibility(View.VISIBLE);
+                }
+            }
         }
 
         if (mPresenter != null) {
@@ -2586,7 +2624,7 @@ public class MobilePlaybackActivity extends MobileActivity
 
     @Override
     protected void onPause() {
-        if (isShortsMode()) {
+        if (isShortsMode() && !mBeingReplacedForReopen) {
             if (mExoPlayerController != null && mExoPlayerController.getPlayWhenReady()) {
                 mExoPlayerController.setPlayWhenReady(false);
                 mShortPausedByLeave = true;
@@ -2595,7 +2633,7 @@ public class MobilePlaybackActivity extends MobileActivity
         if (mVideoArea != null) {
             mVideoArea.removeCallbacks(mShortsSingleTap); // MEETUBE(issue #172): no tap after leaving.
         }
-        if (mPresenter != null) {
+        if (mPresenter != null && !mBeingReplacedForReopen && mPresenter.getView() == this) {
             mPresenter.onViewPaused();
         }
 
@@ -2762,19 +2800,25 @@ public class MobilePlaybackActivity extends MobileActivity
 
         RxHelper.disposeActions(mLiveChatAction);
 
-        // The only playback activity (singleInstance) is going away: no mini session can outlive it.
-        MiniPlayerBridge.deactivate();
+        boolean replacedByNewer = mBeingReplacedForReopen
+                || (mPresenter != null && mPresenter.getView() != null && mPresenter.getView() != this);
+        if (!replacedByNewer) {
+            // The only playback activity (singleInstance) is going away: no mini session can outlive it.
+            MiniPlayerBridge.deactivate();
 
-        // Fix situations when the engine wasn't properly destroyed (mirrors PlaybackFragment).
+            // The codec is gone (player released below): the session-long surface can die now.
+            releaseSessionTexture();
+
+            sAudioOnly = false; // the session is over: the next one's card shows again
+        }
+
+        // Always release this Activity's own ExoPlayer instance so it never fights a replacement
+        // MobilePlaybackActivity over AudioFocus.
         destroyPlayerObjects();
 
-        // The codec is gone (player released above): the session-long surface can die now.
-        releaseSessionTexture();
-
-        // Real finish: tear down the background-playback service and the PiP receiver.
+        // Always unbind this Activity's own service connection & receiver to avoid leaks.
         unbindPlaybackService();
         unregisterPipReceiver();
-        sAudioOnly = false; // the session is over: the next one's card shows again
 
         if (mPresenter != null && mPresenter.getView() == this) {
             mPresenter.onViewDestroyed();
@@ -3589,7 +3633,8 @@ public class MobilePlaybackActivity extends MobileActivity
             float windowY = down.getY() + mRootAt[1];
             return !isOn(mFullscreenButton, windowX, windowY) && !isOn(mChapterButton, windowX, windowY)
                     && !isOn(mLiveChip, windowX, windowY) && !isOn(mActionsToggle, windowX, windowY)
-                    && !isOn(mSpeedPill, windowX, windowY) && !isOn(mQualityPill, windowX, windowY);
+                    && !isOn(mSpeedPill, windowX, windowY) && !isOn(mQualityPill, windowX, windowY)
+                    && !isOn(mSpatialPill, windowX, windowY);
         }
 
         @Override
@@ -4146,6 +4191,10 @@ public class MobilePlaybackActivity extends MobileActivity
         }
         showAudioCover(getVideo());
         updatePipActions();
+        if (mSpatialPill != null) {
+            mSpatialPill.setVisibility(audioOnly ? View.VISIBLE : View.GONE);
+        }
+        com.newtube.mobile.audio.spatial.Spatial8DEngine.instance().setBypassed(!audioOnly);
         if (announce) {
             com.newtube.mobile.ui.common.MobileSnackbar.show(this, audioOnly ? R.string.mobile_player_audio_only : R.string.mobile_player_audio_off);
         }
@@ -4178,6 +4227,7 @@ public class MobilePlaybackActivity extends MobileActivity
             if (item != null && mMeeTuneAudioOnly && mAudioOnly) {
                 setAudioOnly(false, false); // MeeTune turned it on; the video gets its picture back
             }
+            com.newtube.mobile.audio.spatial.Spatial8DEngine.instance().setBypassed(!mAudioOnly);
             return;
         }
         if (mMeeTune == null) {
@@ -4188,6 +4238,7 @@ public class MobilePlaybackActivity extends MobileActivity
         setPortraitFull(false);
         if (!isLandscape()) applySystemBarsForOrientation(Configuration.ORIENTATION_PORTRAIT);
         mMeeTune.show();
+        com.newtube.mobile.audio.spatial.Spatial8DEngine.instance().setBypassed(false);
         ViewCompat.requestApplyInsets(findViewById(android.R.id.content));
         if (com.newtube.mobile.ui.meetune.MeeTune.audioOnly(this) && !mAudioOnly) {
             setAudioOnly(true, false);
@@ -9067,6 +9118,9 @@ public class MobilePlaybackActivity extends MobileActivity
         }
         LyricsSheet.setMorphAlpha(mLyricsSheet, 1f); // MEETUBE(lyrics)
         LyricsSheet.setMorphAlpha(mTranscriptSheet, 1f);
+        if (mVideoStill != null && mVideoStill.getVisibility() == View.VISIBLE && !mStillAwaitReady) {
+            mStillAwaitFrame = true;
+        }
     }
 
     private void animateMorph(float to, long durationMs, @Nullable Runnable endAction) {
@@ -13750,10 +13804,15 @@ public class MobilePlaybackActivity extends MobileActivity
         }
         if (item != null && item.videoId != null) {
             SessionWarmup.onPlaybackRequested();
-            if (!Helpers.equals(item.videoId, mWatchVideoId)) {
-                cancelClose(); // NEWTUBE(motion): a video picked while Back was closing this player
-                // NEWTUBE(motion): or while a host's X was closing its card - this session goes on.
-                MiniPlayerBridge.cancelClosing();
+            cancelClose(); // NEWTUBE(motion): a video picked while Back was closing this player
+            // NEWTUBE(motion): or while a host's X was closing its card - this session goes on.
+            MiniPlayerBridge.cancelClosing();
+            if (!mIsInPip && !PlayerTransitionBridge.hasPending()) {
+                resetMorph();
+                reattachVideoTexture();
+                if (mContainer != null) {
+                    mContainer.setVisibility(View.VISIBLE);
+                }
             }
         }
         if (mExoPlayerController != null) {

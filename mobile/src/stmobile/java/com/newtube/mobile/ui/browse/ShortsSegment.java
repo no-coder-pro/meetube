@@ -32,9 +32,21 @@ class ShortsSegment extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final Picked mPicked;
     private boolean mShown;
     private int mFilter = ALL;
+    private boolean mDownloadsMode = false;
 
     ShortsSegment(Picked picked) {
         mPicked = picked;
+    }
+
+    void setDownloadsMode(boolean downloadsMode) {
+        if (mDownloadsMode != downloadsMode) {
+            mDownloadsMode = downloadsMode;
+            notifyDataSetChanged();
+        }
+    }
+
+    boolean isDownloadsMode() {
+        return mDownloadsMode;
     }
 
     int filter() {
@@ -66,7 +78,7 @@ class ShortsSegment extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     /** MEETUBE(issue #309): Settings > Chips style, as on Home and Search (it was always the segment, YouTube mode's tabs). */
     @Override
     public int getItemViewType(int position) {
-        return Glass.chipStyle(mContext);
+        return Glass.chipStyle(mContext) + (mDownloadsMode ? 100 : 0);
     }
 
     private android.content.Context mContext;
@@ -86,7 +98,9 @@ class ShortsSegment extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         frame.setPadding(Math.round(12 * dp), Math.round(4 * dp), Math.round(12 * dp), Math.round(8 * dp));
         if (viewType == Glass.CHIPS_PILLS) {
             LinearLayout row = new LinearLayout(parent.getContext());
-            int[] labels = {R.string.mobile_playlist_filter_all, R.string.mobile_playlist_filter_videos,
+            int[] labels = mDownloadsMode
+                    ? new int[] {R.string.dimension_tab_meetube, R.string.dimension_tab_device_video}
+                    : new int[] {R.string.mobile_playlist_filter_all, R.string.mobile_playlist_filter_videos,
                     R.string.mobile_playlist_filter_shorts};
             for (int i = 0; i < labels.length; i++) {
                 TextView chip = (TextView) LayoutInflater.from(parent.getContext())
@@ -108,7 +122,10 @@ class ShortsSegment extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
         GlassChipTrack track = new GlassChipTrack(parent.getContext());
         track.setGlassSource(null);
-        track.setChips(Arrays.asList(parent.getContext().getString(R.string.mobile_playlist_filter_all),
+        track.setChips(mDownloadsMode
+                ? Arrays.asList(parent.getContext().getString(R.string.dimension_tab_meetube),
+                parent.getContext().getString(R.string.dimension_tab_device_video))
+                : Arrays.asList(parent.getContext().getString(R.string.mobile_playlist_filter_all),
                 parent.getContext().getString(R.string.mobile_playlist_filter_videos),
                 parent.getContext().getString(R.string.mobile_playlist_filter_shorts)));
         track.setOnPicked(index -> {
@@ -124,7 +141,14 @@ class ShortsSegment extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         android.view.View child = ((ViewGroup) holder.itemView).getChildAt(0);
         if (child instanceof GlassChipTrack) {
-            ((GlassChipTrack) child).setSelected(mFilter);
+            GlassChipTrack track = (GlassChipTrack) child;
+            track.setChips(mDownloadsMode
+                    ? Arrays.asList(mContext.getString(R.string.dimension_tab_meetube),
+                    mContext.getString(R.string.dimension_tab_device_video))
+                    : Arrays.asList(mContext.getString(R.string.mobile_playlist_filter_all),
+                    mContext.getString(R.string.mobile_playlist_filter_videos),
+                    mContext.getString(R.string.mobile_playlist_filter_shorts)));
+            track.setSelected(mFilter);
             return;
         }
         ViewGroup row = (ViewGroup) child;

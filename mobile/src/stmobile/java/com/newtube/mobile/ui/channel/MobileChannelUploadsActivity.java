@@ -100,6 +100,7 @@ public class MobileChannelUploadsActivity extends MobileActivity
     /** "Couldn't load more" row after the cards when a next page failed. */
     private LoadMoreFailureAdapter mLoadMoreFooter;
     private SwipeRefreshLayout mSwipe;
+    private com.newtube.mobile.ui.browse.HomePreview mPreview;
     /** First page failed / came back empty (see {@link #showLoadFailure}). */
     private PageLoadState mLoadState;
 
@@ -343,10 +344,41 @@ public class MobileChannelUploadsActivity extends MobileActivity
         });
         mGrid.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
+            public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && mPreview != null) {
+                    mPreview.schedule();
+                }
+            }
+
+            @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 // dy == 0: a layout pass changed the visible range, not the user.
                 maybeTriggerPagination(dy != 0);
                 applyToolbarTitleAlpha(dy);
+            }
+        });
+
+        mPreview = new com.newtube.mobile.ui.browse.HomePreview(mGrid, () ->
+                getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                && !com.newtube.mobile.ui.playback.MiniPlayerBridge.isActive()
+                && mGrid != null && mAdapter != null && mAdapter.getItemCount() > 0);
+
+        mAdapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+            @Override
+            public void onChanged() {
+                if (mPreview != null) mPreview.onDataChanged();
+            }
+            @Override
+            public void onItemRangeChanged(int start, int count) {
+                if (mPreview != null) mPreview.onDataChanged();
+            }
+            @Override
+            public void onItemRangeInserted(int start, int count) {
+                if (mPreview != null) mPreview.onDataChanged();
+            }
+            @Override
+            public void onItemRangeRemoved(int start, int count) {
+                if (mPreview != null) mPreview.onDataChanged();
             }
         });
         // MEETUBE(#65): in the user's own playlist a card swiped sideways leaves it (Undo on the snackbar).
@@ -550,7 +582,18 @@ public class MobileChannelUploadsActivity extends MobileActivity
         if (mSelection != null && mSelection.toggle(video)) {
             return;
         }
+        long preview = mPreview != null ? mPreview.continueMs(video) : 0;
+        if (preview > 0) {
+            video.pendingPosMs = preview;
+            video.pendingPosResume = true;
+        }
+        if (mPreview != null) {
+            mPreview.stop();
+        }
         if (mPresenter != null) {
+            if (video.hasVideo()) {
+                com.newtube.mobile.ui.playback.MobilePlaybackActivity.finishOldForReopen(this);
+            }
             mPresenter.onVideoItemClicked(mHeaderAdapter.hasHeader() ? queueShorts(video) : video);
         }
     }
@@ -1063,10 +1106,16 @@ public class MobileChannelUploadsActivity extends MobileActivity
         if (mMiniPlayer != null) {
             mMiniPlayer.sync(false);
         }
+        if (mPreview != null) {
+            mPreview.schedule();
+        }
     }
 
     @Override
     protected void onPause() {
+        if (mPreview != null) {
+            mPreview.stop();
+        }
         // Free the mini bar's video surface whenever this screen leaves the foreground - the
         // playback activity may be about to re-claim it (expand / new video).
         // NEWTUBE(motion): a docked card stays up frozen until the player covers it.
@@ -1090,6 +1139,9 @@ public class MobileChannelUploadsActivity extends MobileActivity
 
     @Override
     protected void onDestroy() {
+        if (mPreview != null) {
+            mPreview.release();
+        }
         MiniPlayerBridge.unregisterMiniHost(this);
         mTornDown = true;
         cancelPlaylistWork(); // Glide drops the backdrop's load itself; Glide.with() here throws on a destroyed activity

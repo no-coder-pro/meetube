@@ -1206,7 +1206,12 @@ public class Media3SourceFactory {
             return null;
         }
 
-        Uri uri = Uri.parse(urlList.get(0));
+        String raw = urlList.get(0);
+        Uri uri = Uri.parse(raw);
+        if (uri.getScheme() == null && raw.startsWith("/")) {
+            uri = Uri.fromFile(new java.io.File(raw));
+        }
+
         if (isLocalUri(uri)) {
             // NEWTUBE(downloads): a downloaded file. The HTTP/cache tiers cannot open content://
             // or file:// - DefaultDataSource routes those to the content and file readers.
@@ -1232,8 +1237,9 @@ public class Media3SourceFactory {
     }
 
     private static boolean isLocalUri(Uri uri) {
+        if (uri == null) return false;
         String scheme = uri.getScheme();
-        return "content".equals(scheme) || "file".equals(scheme);
+        return scheme == null || "content".equals(scheme) || "file".equals(scheme);
     }
 
     /** DASH (generated) + extended-quality HLS in one source. */

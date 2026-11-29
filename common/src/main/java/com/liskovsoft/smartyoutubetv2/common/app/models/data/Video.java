@@ -77,6 +77,7 @@ public final class Video {
     public boolean isChapter;
     public boolean isMovie;
     public boolean isMusic;
+    public boolean fromMeeTube;
     public boolean isSubscribed;
     public boolean isRemote;
     public int groupPosition = -1; // group position in multi-grid fragments
@@ -124,7 +125,11 @@ public final class Video {
     public String downloadId;
     private int startSegmentNum;
     private long liveDurationMs = -1;
-    private long durationMs = -1;
+    public long durationMs = -1;
+
+    public void setDurationMs(long durationMs) {
+        this.durationMs = durationMs;
+    }
     private WeakReference<VideoGroup> group; // Memory leak fix. Used to get next page when scrolling.
     public List<NotificationState> notificationStates;
     /** MEETUBE(issue #43): Home's Shorts row folded into one card - the shorts it holds; null on any other card. */
@@ -530,7 +535,7 @@ public final class Video {
 
     /** NEWTUBE(downloads): plays from a local file, no format-info fetch needed. */
     public boolean isLocal() {
-        return localUri != null;
+        return localUri != null || (videoId != null && videoId.startsWith("local_"));
     }
 
     /** NEWTUBE(downloads): a Downloads card whose file is not ready yet (queued, fetching, failed). */

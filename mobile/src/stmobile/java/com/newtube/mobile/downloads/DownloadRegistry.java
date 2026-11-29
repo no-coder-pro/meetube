@@ -178,8 +178,9 @@ public final class DownloadRegistry {
     }
 
     public void remove(DownloadItem item) {
+        if (item == null) return;
         synchronized (this) {
-            mItems.remove(item);
+            mItems.removeIf(i -> i == item || (i != null && java.util.Objects.equals(i.id, item.id)));
         }
         notifyChanged();
     }

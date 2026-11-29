@@ -1094,6 +1094,8 @@ public class MobileMainApplication extends MainApplication {
         // only gives it Home as its parent - addTop() of a screen with no parent mapping clears
         // ViewManager's stack, and Back from Settings then left the app.
         viewManager.register(MobileSettingsActivity.class, MobileSettingsActivity.class, MobileBrowseActivity.class);
+        viewManager.register(com.newtube.mobile.ui.meetune.MeeTuneActivity.class,
+                com.newtube.mobile.ui.meetune.MeeTuneActivity.class, MobileBrowseActivity.class);
 
         viewManager.setRoot(MobileBrowseActivity.class);
     }

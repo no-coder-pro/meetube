@@ -95,23 +95,26 @@ public final class MeeTuneSongMenu {
                                      @Nullable Row car, @Nullable Row upgrade, Row... tail) {
         LinearLayout content = new LinearLayout(a);
         PopupWindow popup = glassPopup(a, content, 264, 28);
-        LinearLayout top = new LinearLayout(a);
-        top.setPadding(MeeTuneAdapter.dp(a, 8), MeeTuneAdapter.dp(a, 6), MeeTuneAdapter.dp(a, 8), MeeTuneAdapter.dp(a, 2));
-        content.addView(top);
-        button(top, R.drawable.ic_meetune_heart, R.string.meetune_like, () -> {
-            popup.dismiss();
-            rate(a, item, "like", R.string.meetune_liked_done);
-        });
-        button(top, R.drawable.ic_meetune_heart_broken, R.string.meetune_dislike, () -> {
-            popup.dismiss();
-            rate(a, item, "dislike", R.string.meetune_disliked);
-        });
-        button(top, R.drawable.ic_meetune_share, R.string.mobile_watch_share, () -> {
-            popup.dismiss();
-            a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, Uri.parse(MusicApi.ORIGIN + "/watch?v=" + item.videoId).toString()), null));
-        });
-        content.addView(divider(a));
+        boolean isLocal = item.videoId != null && item.videoId.startsWith("local_");
+        if (!isLocal) {
+            LinearLayout top = new LinearLayout(a);
+            top.setPadding(MeeTuneAdapter.dp(a, 8), MeeTuneAdapter.dp(a, 6), MeeTuneAdapter.dp(a, 8), MeeTuneAdapter.dp(a, 2));
+            content.addView(top);
+            button(top, R.drawable.ic_meetune_heart, R.string.meetune_like, () -> {
+                popup.dismiss();
+                rate(a, item, "like", R.string.meetune_liked_done);
+            });
+            button(top, R.drawable.ic_meetune_heart_broken, R.string.meetune_dislike, () -> {
+                popup.dismiss();
+                rate(a, item, "dislike", R.string.meetune_disliked);
+            });
+            button(top, R.drawable.ic_meetune_share, R.string.mobile_watch_share, () -> {
+                popup.dismiss();
+                a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, Uri.parse(MusicApi.ORIGIN + "/watch?v=" + item.videoId).toString()), null));
+            });
+            content.addView(divider(a));
+        }
         for (Row first : new Row[] {car, upgrade}) {
             if (first != null) {
                 row(content, first.icon, a.getString(first.label), first.detail != null ? first.detail.get() : null, () -> {
@@ -120,22 +123,26 @@ public final class MeeTuneSongMenu {
                 });
             }
         }
-        row(content, R.drawable.ic_meetune_video, a.getString(R.string.meetune_convert_video), null, () -> {
-            popup.dismiss();
-            MeeTune.watch(a, item);
-        });
+        if (!isLocal) {
+            row(content, R.drawable.ic_meetune_video, a.getString(R.string.meetune_convert_video), null, () -> {
+                popup.dismiss();
+                MeeTune.watch(a, item);
+            });
+        }
         content.addView(divider(a));
         row(content, R.drawable.ic_player_playlist_add, a.getString(R.string.dialog_add_to_playlist), null, () -> {
             popup.dismiss();
             MeeTuneLibrary.addSheet(a, item); // a phone playlist, no account needed; a YouTube one when signed in
         });
         content.addView(divider(a));
-        row(content, R.drawable.ic_meetune_radio, a.getString(R.string.meetune_start_radio), null, () -> {
-            popup.dismiss();
-            MusicApi.Item radio = copy(item);
-            radio.playlistId = null; // MeeTune.video makes it the song's own radio (RDAMVM)
-            MeeTune.startRadio(a, radio);
-        });
+        if (!isLocal) {
+            row(content, R.drawable.ic_meetune_radio, a.getString(R.string.meetune_start_radio), null, () -> {
+                popup.dismiss();
+                MusicApi.Item radio = copy(item);
+                radio.playlistId = null; // MeeTune.video makes it the song's own radio (RDAMVM)
+                MeeTune.startRadio(a, radio);
+            });
+        }
         row(content, R.drawable.ic_meetune_play_next, a.getString(R.string.meetune_play_next), null, () -> {
             popup.dismiss();
             MeeTune.queue(a, item, true);
@@ -155,9 +162,21 @@ public final class MeeTuneSongMenu {
                 MobileSnackbar.show(a, R.string.meetune_download_deleted);
                 if (a instanceof MeeTuneActivity) ((MeeTuneActivity) a).downloadsChanged();
             });
+        } else if (item.videoId != null && item.videoId.startsWith("local_")) {
+            row(content, R.drawable.ic_meetune_delete, "Delete from device", null, () -> {
+                popup.dismiss();
+                String uri = LocalMediaScanner.getLocalAudioPath(item.videoId);
+                boolean ok = LocalMediaScanner.deleteLocalMedia(a, uri);
+                if (!ok && a instanceof MeeTuneActivity && LocalMediaScanner.needsSdCardAccess(a, uri)) {
+                    ((MeeTuneActivity) a).requestSdDelete(uri);
+                    return;
+                }
+                MobileSnackbar.show(a, ok ? "Deleted from device" : "Could not delete file");
+                if (ok && a instanceof MeeTuneActivity) ((MeeTuneActivity) a).reloadCurrentPage();
+            });
         } else row(content, R.drawable.ic_meetune_download, a.getString(R.string.meetune_download), null, () -> {
             popup.dismiss();
-            com.newtube.mobile.downloads.DownloadPicker.show(a, MeeTune.video(item), MeeTune.downloadQuality(a));
+            com.newtube.mobile.downloads.DownloadPicker.show(a, MeeTune.video(item), com.newtube.mobile.downloads.AutoDownload.ASK);
             if (MeeTune.downloadLyrics(a)) {
                 com.newtube.mobile.ui.playback.MeeTunePlayerSkin.keepLyrics(a, MeeTune.video(item));
             }
