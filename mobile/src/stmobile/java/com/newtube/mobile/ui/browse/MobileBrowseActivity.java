@@ -1497,8 +1497,9 @@ public class MobileBrowseActivity extends MobileActivity
                 maybeTriggerPagination();
             }
         });
-        // MEETUBE(home autoplay): card plays muted, as on YouTube.
-        mPreview = new HomePreview(mContentGrid, () -> mCurrentSectionId != MediaGroup.TYPE_SHORTS && !mYouShowing
+        // MEETUBE(home autoplay): card plays muted, as on YouTube (disabled on Shorts and Downloads).
+        mPreview = new HomePreview(mContentGrid, () -> mCurrentSectionId != MediaGroup.TYPE_SHORTS
+                && mCurrentSectionId != VideoDownloads.SECTION_ID && !mYouShowing
                 && getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                 && (mMiniPlayerBar == null || mMiniPlayerBar.getVisibility() != View.VISIBLE));
         mAdapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
@@ -3989,6 +3990,7 @@ public class MobileBrowseActivity extends MobileActivity
         mContentGrid.setAlpha(1f);
         mContentGrid.setVisibility(View.VISIBLE);
         submitGrid();
+        mAdapter.refreshItems(freshCards);
         if (mCurrentVideos.isEmpty()) {
             showDownloadsEmptyState();
         } else {
