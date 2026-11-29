@@ -1,32 +1,37 @@
-﻿{
+{
   "package": {
     "downloadUrlList_arm64-v8a": [
       "https://github.com/no-coder-pro/meetube/releases/download/v3.6.5/MeeTube_3.6.5_arm64-v8a.apk"
     ],
-    "downloadSize_arm64-v8a": 32995072,
+    "downloadSize_arm64-v8a": 32994996,
     "downloadUrlList_armeabi-v7a": [
       "https://github.com/no-coder-pro/meetube/releases/download/v3.6.5/MeeTube_3.6.5_armeabi-v7a.apk"
     ],
-    "downloadSize_armeabi-v7a": 30973612,
+    "downloadSize_armeabi-v7a": 30973537,
     "downloadUrlList_x86": [
       "https://github.com/no-coder-pro/meetube/releases/download/v3.6.5/MeeTube_3.6.5_x86.apk"
     ],
-    "downloadSize_x86": 33418085,
+    "downloadSize_x86": 33418011,
     "downloadUrlList": [
       "https://github.com/no-coder-pro/meetube/releases/download/v3.6.5/MeeTube_3.6.5_universal.apk"
     ],
-    "downloadSize": 45247233
+    "downloadSize": 45247162
   },
   "3.6.5": {
     "versionCode": 30608,
     "changelog": [
-      "Seamless MeeTune mini-player expand without pause or volume dip",
-      "Fixed stuck video thumbnail overlay on open (removed duplicate activity launches)",
-      "Unified MeeTune Downloads with pull-to-refresh and 1-tap SD card delete",
-      "Real Spotify playlist track counts and live import progress dialog",
-      "Remembers last mode (MeeTube or MeeTune) on cold start",
-      "Snackbars anchored cleanly above the bottom navigation bar",
-      "Fixed 8D Spatial Audio persistence, speed reset, and memory/resource leaks"
+      "Downloads are way faster — up to 3 at once, 2K and 4K too",
+      "Pick what to download from a playlist, pause or cancel individual songs",
+      "Search inside a channel — tap the magnifier next to Posts",
+      "New launch animations — Glass shadow, Trace, Pill, Ripple or Off",
+      "Subtitle downloads — pick language in the download menu",
+      "Hide Shorts in History — off by default",
+      "Speed and quality buttons on normal player too",
+      "Fixed: Downloads live sync (%, speed, Done) without restarting app",
+      "Fixed: Autoplay disabled on Downloads tab",
+      "Fixed: MeeTune mini-player expands without audio pause or volume dip",
+      "Fixed: Stuck video thumbnails on open",
+      "Fixed: 8D Spatial Audio, speed reset, and resource leaks"
     ]
   }
 }
