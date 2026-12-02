@@ -11,9 +11,15 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -60,6 +66,14 @@ final class LyricsSources {
     @Nullable
     private static volatile String sAppleToken;
     private static OkHttpClient sSlowClient;
+    private static final AtomicReference<String> sLastGoodPlus = new AtomicReference<>();
+    private static final Map<String, Recording> sRecordings = Collections.synchronizedMap(
+            new LinkedHashMap<String, Recording>(32, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Recording> eldest) {
+                    return size() > 64;
+                }
+            });
 
     private LyricsSources() {
     }
@@ -92,41 +106,159 @@ final class LyricsSources {
     }
 
     /**
-     * First step: which recording is this? One search on lrc.red, given up on after
-     * {@link #IDENTIFY_MS}; null when it does not know the song.
+     * First step (Auris method): settle the recording's ISRC and true duration by racing
+     * BiniLyrics and lrc.red within {@link #IDENTIFY_MS}, remembering hits per videoId.
      */
     @Nullable
-    static Recording identify(String title, String artist, int videoSeconds) {
-        Future<Recording> answer = Lyrics.POOL.submit(() -> {
+    static Recording identify(String videoId, String title, String artist, int videoSeconds) {
+        Recording cached = videoId != null && !videoId.isEmpty() ? sRecordings.get(videoId) : null;
+        if (cached != null) {
+            return cached;
+        }
+        Future<Recording> lrcRedTask = Lyrics.POOL.submit(() -> {
             JSONArray hits = new JSONObject(get("https://lrc.red/search.json?q="
                     + enc(title + " " + firstArtist(artist)))).optJSONArray("hits");
-            Recording best = null;
-            double bestOff = Double.MAX_VALUE;
+            Recording bestArtist = null;
+            double bestArtistOff = Double.MAX_VALUE;
+            Recording bestTitle = null;
+            double bestTitleOff = Double.MAX_VALUE;
             for (int i = 0; hits != null && i < hits.length(); i++) {
                 JSONObject hit = hits.optJSONObject(i);
                 String isrc = hit != null ? hit.optString("isrc") : "";
-                if (isrc.isEmpty() || !Lyrics.sameArtist(hit.optString("artist"), artist)
-                        || !sameTitle(hit.optString("title"), title)) {
+                if (isrc.isEmpty() || !sameTitle(hit.optString("title"), title)) {
                     continue;
                 }
                 double duration = hit.optDouble("duration", 0);
                 double off = videoSeconds > 0 ? Math.abs(duration - videoSeconds) : 0;
-                if (off < bestOff) {
-                    bestOff = off;
-                    best = new Recording(isrc, (int) Math.round(duration));
+                if (Lyrics.sameArtist(hit.optString("artist"), artist)) {
+                    if (off < bestArtistOff) {
+                        bestArtistOff = off;
+                        bestArtist = new Recording(isrc, (int) Math.round(duration));
+                    }
+                } else if (videoSeconds > 0 && off <= 5.0 && off < bestTitleOff) {
+                    // Fallback when YouTube reports a label/channel (e.g. T-Series) instead of singer
+                    bestTitleOff = off;
+                    bestTitle = new Recording(isrc, (int) Math.round(duration));
                 }
             }
-            return best;
+            return bestArtist != null ? bestArtist : bestTitle;
         });
+        Future<Recording> biniTask = Lyrics.POOL.submit(() -> {
+            String dur = videoSeconds > 0 ? "&duration=" + videoSeconds : "";
+            JSONArray results = new JSONObject(get("https://lyrics-api.binimum.org/?track=" + enc(title)
+                    + "&artist=" + enc(artist) + dur)).optJSONArray("results");
+            JSONObject hit = results != null ? results.optJSONObject(0) : null;
+            if (hit == null) return null;
+            String isrc = hit.optString("isrc");
+            int sec = (int) Math.round(hit.optDouble("duration", videoSeconds));
+            return isrc.isEmpty() ? null : new Recording(isrc, sec > 0 ? sec : videoSeconds);
+        });
+        Recording found = null;
         try {
-            return answer.get(IDENTIFY_MS, TimeUnit.MILLISECONDS);
-        } catch (Exception e) {
-            answer.cancel(true);
-            return null;
+            found = lrcRedTask.get(IDENTIFY_MS, TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) {
+            lrcRedTask.cancel(true);
         }
+        if (found == null) {
+            try {
+                found = biniTask.get(1_000, TimeUnit.MILLISECONDS);
+            } catch (Exception ignored) {
+                biniTask.cancel(true);
+            }
+        } else {
+            biniTask.cancel(true);
+        }
+        if (found != null && videoId != null && !videoId.isEmpty()) {
+            sRecordings.put(videoId, found);
+        }
+        return found;
     }
 
     @Nullable
+    static Lyrics liriqo(@Nullable String videoId, Query query) throws Exception {
+        Lyrics res = liriqoOnce(videoId, query, query.artist);
+        if (res != null) return res;
+        String first = firstArtist(query.artist);
+        if (!first.isEmpty() && !first.equalsIgnoreCase(query.artist)) {
+            return liriqoOnce(videoId, query, first);
+        }
+        return null;
+    }
+
+    @Nullable
+    private static Lyrics liriqoOnce(@Nullable String videoId, Query query, String artist) throws Exception {
+        StringBuilder url = new StringBuilder("https://api.liriqo-alfarrizi.my.id/v1/lyrics?");
+        if (!artist.isEmpty()) {
+            url.append("title=").append(enc(query.title)).append("&artist=").append(enc(artist));
+        } else if (videoId != null && !videoId.isEmpty()) {
+            url.append("v=").append(enc(videoId));
+        } else {
+            url.append("q=").append(enc(query.title));
+        }
+        if (query.seconds > 0) url.append("&duration=").append(query.seconds);
+
+        JSONObject root = new JSONObject(get(url.toString()));
+        JSONObject meta = root.optJSONObject("metadata");
+        String metaTitle = meta != null ? meta.optString("title", "") : "";
+        String metaArtist = meta != null ? meta.optString("artist", "") : "";
+
+        JSONObject primary = root.optJSONObject("primary");
+        JSONArray tracks = root.optJSONArray("tracks");
+        Lyrics best = parseLiriqoTrack(primary, metaTitle, metaArtist, query);
+        if ((best == null || best.times == null) && tracks != null) {
+            for (int i = 0; i < tracks.length(); i++) {
+                Lyrics candidate = parseLiriqoTrack(tracks.optJSONObject(i), metaTitle, metaArtist, query);
+                if (candidate != null && (best == null || (best.times == null && candidate.times != null))) {
+                    best = candidate;
+                    if (best.times != null) break;
+                }
+            }
+        }
+        return best;
+    }
+
+    @Nullable
+    private static Lyrics parseLiriqoTrack(@Nullable JSONObject track, String metaTitle, String metaArtist, Query query) {
+        if (track == null) return null;
+        String resTitle = track.optString("title", "");
+        if (resTitle.isEmpty()) resTitle = metaTitle;
+        String resArtist = track.optString("artist", "");
+        if (resArtist.isEmpty()) resArtist = metaArtist;
+        if (!resTitle.isEmpty() && !sameTitle(resTitle, query.title)) return null;
+        if (!query.artist.isEmpty() && !resArtist.isEmpty() && !Lyrics.sameArtist(resArtist, query.artist)) return null;
+
+        String upstream = track.optString("upstreamProvider", "");
+        String source = upstream.isEmpty() ? "LiriQo" : "LiriQo (" + upstream + ")";
+
+        JSONArray timed = track.optJSONArray("timed");
+        if (timed != null && timed.length() > 0) {
+            List<String> lines = new ArrayList<>();
+            long[] times = new long[timed.length()];
+            int n = 0;
+            for (int i = 0; i < timed.length(); i++) {
+                JSONObject item = timed.optJSONObject(i);
+                if (item == null) continue;
+                String text = item.optString("text", "").trim();
+                if (text.isEmpty()) continue;
+                lines.add(text);
+                times[n++] = Math.max(0L, item.optLong("start", 0L));
+            }
+            if (n > 0) {
+                return enough(new Lyrics(query.title, query.artist, lines, java.util.Arrays.copyOf(times, n), source));
+            }
+        }
+        String plain = track.optString("plain", "").trim();
+        if (!plain.isEmpty()) {
+            List<String> lines = new ArrayList<>();
+            for (String l : plain.split("\n")) {
+                String t = l.trim();
+                if (!t.isEmpty()) lines.add(t);
+            }
+            return enough(new Lyrics(query.title, query.artist, lines, null, source));
+        }
+        return null;
+    }
+
     static Lyrics lrcRed(Query query) throws Exception {
         if (query.isrc == null) {
             return null;
@@ -229,51 +361,146 @@ final class LyricsSources {
         return sAppleToken;
     }
 
-    /** YouLy+'s backend: the first mirror that answers; most come and go. */
+    /** YouLy+'s backend (Auris method): race all mirrors in parallel and remember the winner. */
     @Nullable
     static Lyrics lyricsPlus(Query query) throws Exception {
-        String path = "/v2/lyrics/get?title=" + enc(query.title) + "&artist=" + enc(query.artist)
-                + duration("&duration=", query) + (query.isrc != null ? "&isrc=" + enc(query.isrc) : "");
-        for (String host : LYRICS_PLUS) {
-            JSONObject answer;
-            try {
-                answer = new JSONObject(get(host + path));
-            } catch (Exception e) {
-                continue; // down, moved, or a Cloudflare page instead of JSON
-            }
-            String type = answer.optString("type");
-            JSONArray sung = answer.optJSONArray("lyrics");
-            List<String> lines = new ArrayList<>();
-            List<Long> times = new ArrayList<>();
-            for (int i = 0; sung != null && i < sung.length(); i++) {
-                JSONObject line = sung.optJSONObject(i);
-                if (line == null) {
-                    continue;
-                }
-                StringBuilder lead = new StringBuilder();
-                StringBuilder backing = new StringBuilder();
-                JSONArray syllables = line.optJSONArray("syllabus");
-                for (int j = 0; syllables != null && j < syllables.length(); j++) {
-                    JSONObject syllable = syllables.optJSONObject(j);
-                    if (syllable != null) {
-                        (syllable.optBoolean("isBackground") ? backing : lead).append(syllable.optString("text"));
-                    }
-                }
-                String text = lead.length() > 0 ? lead.toString().trim() : line.optString("text").trim();
-                String echo = backing.toString().trim();
-                if (!echo.isEmpty()) {
-                    text = (text + " " + (echo.startsWith("(") ? echo : "(" + echo + ")")).trim();
-                }
-                if (!text.isEmpty()) {
-                    lines.add(text);
-                    times.add(line.optLong("time"));
-                }
-            }
-            boolean timed = "Word".equalsIgnoreCase(type) || "Line".equalsIgnoreCase(type)
-                    || "Syllable".equalsIgnoreCase(type);
-            return enough(new Lyrics(query.title, query.artist, lines, timed ? toArray(times) : null, "LyricsPlus"));
+        Lyrics res = lyricsPlusWithArtist(query, query.artist);
+        if (res != null) return res;
+        String first = firstArtist(query.artist);
+        if (!first.isEmpty() && !first.equalsIgnoreCase(query.artist)) {
+            return lyricsPlusWithArtist(query, first);
         }
         return null;
+    }
+
+    @Nullable
+    private static Lyrics lyricsPlusWithArtist(Query query, String artist) throws Exception {
+        String path = "/v2/lyrics/get?title=" + enc(query.title) + "&artist=" + enc(artist)
+                + duration("&duration=", query) + (query.isrc != null ? "&isrc=" + enc(query.isrc) : "");
+        List<String> hosts = new ArrayList<>();
+        String last = sLastGoodPlus.get();
+        if (last != null) {
+            hosts.add(last);
+        }
+        for (String h : LYRICS_PLUS) {
+            if (!h.equals(last)) {
+                hosts.add(h);
+            }
+        }
+        CompletionService<Map.Entry<String, Lyrics>> ecs = new ExecutorCompletionService<>(Lyrics.POOL);
+        List<Future<Map.Entry<String, Lyrics>>> futures = new ArrayList<>(hosts.size());
+        for (String host : hosts) {
+            futures.add(ecs.submit(() -> {
+                Lyrics res = fetchLyricsPlusHost(host, path, query);
+                return res != null ? new java.util.AbstractMap.SimpleEntry<>(host, res) : null;
+            }));
+        }
+        try {
+            for (int i = 0; i < futures.size(); i++) {
+                try {
+                    Future<Map.Entry<String, Lyrics>> f = ecs.take();
+                    Map.Entry<String, Lyrics> entry = f.get();
+                    if (entry != null && entry.getValue() != null) {
+                        sLastGoodPlus.set(entry.getKey());
+                        return entry.getValue();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return null;
+        } finally {
+            for (Future<Map.Entry<String, Lyrics>> f : futures) {
+                f.cancel(true);
+            }
+        }
+    }
+
+    @Nullable
+    private static Lyrics fetchLyricsPlusHost(String host, String path, Query query) throws Exception {
+        JSONObject answer = new JSONObject(get(host + path));
+        JSONObject meta = answer.optJSONObject("metadata");
+        if (meta != null) {
+            String mTitle = meta.optString("title", "");
+            String mArtist = meta.optString("artist", "");
+            if (!mTitle.isEmpty() && !sameTitle(mTitle, query.title)) return null;
+            if (!query.artist.isEmpty() && !mArtist.isEmpty() && !Lyrics.sameArtist(mArtist, query.artist)) return null;
+        }
+        String type = answer.optString("type");
+        JSONArray sung = answer.optJSONArray("lyrics");
+        List<String> lines = new ArrayList<>();
+        List<Long> times = new ArrayList<>();
+        for (int i = 0; sung != null && i < sung.length(); i++) {
+            JSONObject line = sung.optJSONObject(i);
+            if (line == null) {
+                continue;
+            }
+            StringBuilder lead = new StringBuilder();
+            StringBuilder backing = new StringBuilder();
+            JSONArray syllables = line.optJSONArray("syllabus");
+            for (int j = 0; syllables != null && j < syllables.length(); j++) {
+                JSONObject syllable = syllables.optJSONObject(j);
+                if (syllable != null) {
+                    (syllable.optBoolean("isBackground") ? backing : lead).append(syllable.optString("text"));
+                }
+            }
+            String text = lead.length() > 0 ? lead.toString().trim() : line.optString("text").trim();
+            String echo = backing.toString().trim();
+            if (!echo.isEmpty()) {
+                text = (text + " " + (echo.startsWith("(") ? echo : "(" + echo + ")")).trim();
+            }
+            if (!text.isEmpty()) {
+                lines.add(text);
+                times.add(line.optLong("time"));
+            }
+        }
+        boolean timed = "Word".equalsIgnoreCase(type) || "Line".equalsIgnoreCase(type)
+                || "Syllable".equalsIgnoreCase(type);
+        return enough(new Lyrics(query.title, query.artist, lines, timed ? toArray(times) : null, "LyricsPlus"));
+    }
+
+    /** SimpMusic community database keyed by exact YouTube videoId (matches video edit timing). */
+    @Nullable
+    static Lyrics simpMusic(String videoId, Query query) throws Exception {
+        if (videoId == null || videoId.isEmpty()) {
+            return null;
+        }
+        JSONObject resp = new JSONObject(get("https://api-lyrics.simpmusic.org/v1/" + videoId));
+        if (!resp.optBoolean("success")) {
+            return null;
+        }
+        JSONArray data = resp.optJSONArray("data");
+        if (data == null || data.length() == 0) {
+            return null;
+        }
+        JSONObject best = null;
+        int bestOff = Integer.MAX_VALUE;
+        for (int i = 0; i < data.length(); i++) {
+            JSONObject track = data.optJSONObject(i);
+            if (track == null) continue;
+            String sName = track.optString("songName", "");
+            String sArtist = track.optString("artistName", "");
+            if (!sName.isEmpty() && !sameTitle(sName, query.title)) continue;
+            if (!query.artist.isEmpty() && !sArtist.isEmpty() && !Lyrics.sameArtist(sArtist, query.artist)) continue;
+            int dur = track.optInt("duration", 0);
+            int off = query.seconds > 0 && dur > 0 ? Math.abs(dur - query.seconds) : 0;
+            if (query.seconds > 0 && dur > 0 && off > 10) {
+                continue;
+            }
+            if (best == null || off < bestOff) {
+                best = track;
+                bestOff = off;
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        String rich = best.isNull("richSyncLyrics") ? "" : best.optString("richSyncLyrics");
+        String synced = best.isNull("syncedLyrics") ? "" : best.optString("syncedLyrics");
+        String raw = !rich.trim().isEmpty() ? rich : synced;
+        if (raw.trim().isEmpty()) {
+            return null;
+        }
+        return enough(Lyrics.parseLrc(unescape(raw), query.title, query.artist, "SimpMusic"));
     }
 
     @Nullable
@@ -306,18 +533,38 @@ final class LyricsSources {
             if (song == null || song.optString("hash").isEmpty()) {
                 continue;
             }
+            String sName = song.optString("songname", "");
+            String sArtist = song.optString("singername", "");
+            if (!sName.isEmpty() && !sameTitle(sName, query.title)) continue;
+            if (!query.artist.isEmpty() && !sArtist.isEmpty() && !Lyrics.sameArtist(sArtist, query.artist)) continue;
             int off = query.seconds > 0 ? Math.abs(song.optInt("duration") - query.seconds) : 0;
             if (off <= KUGOU_SLACK_S && off < bestOff) {
                 bestOff = off;
                 hash = song.optString("hash");
             }
         }
-        if (hash == null) {
-            return null;
+        JSONArray candidates = null;
+        if (hash != null) {
+            candidates = new JSONObject(get("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&hash="
+                    + enc(hash))).optJSONArray("candidates");
         }
-        JSONArray candidates = new JSONObject(get("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&hash="
-                + enc(hash))).optJSONArray("candidates");
-        JSONObject candidate = candidates != null ? candidates.optJSONObject(0) : null;
+        if (candidates == null || candidates.length() == 0) {
+            // Auris fallback: search lyrics directly by keyword + duration when hash search misses
+            String durMs = query.seconds > 0 ? "&duration=" + (query.seconds * 1000L) : "";
+            candidates = new JSONObject(get("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword="
+                    + enc(keyword) + durMs)).optJSONArray("candidates");
+        }
+        JSONObject candidate = null;
+        for (int i = 0; candidates != null && i < candidates.length(); i++) {
+            JSONObject c = candidates.optJSONObject(i);
+            if (c == null) continue;
+            String cSinger = c.optString("singer", "");
+            String cSong = c.optString("song", "");
+            if (!cSong.isEmpty() && !sameTitle(cSong, query.title)) continue;
+            if (!query.artist.isEmpty() && !cSinger.isEmpty() && !Lyrics.sameArtist(cSinger, query.artist)) continue;
+            candidate = c;
+            break;
+        }
         if (candidate == null) {
             return null;
         }

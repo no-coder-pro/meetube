@@ -61,11 +61,12 @@ final class Lyrics {
     private static final String LRCLIB = "https://lrclib.net/api/search?track_name=";
     static final String AGENT = "MeeTube (https://github.com/yashoncode/meetube)";
     /** How far a recording's length may be from the video's for its timing to be this video's. */
-    static final int SAME_LENGTH_S = 3;
+    static final int SAME_LENGTH_S = 15;
     /** Fewer lines than this is a vandalised or stub entry ("probe"), not lyrics. */
     static final int MIN_LINES = 4;
 
     private static final Pattern STAMP = Pattern.compile("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]");
+    private static final Pattern OFFSET_TAG = Pattern.compile("\\[offset:([+-]?\\d+)]", Pattern.CASE_INSENSITIVE);
     private static final Pattern WORD_STAMP = Pattern.compile("<\\d{1,3}:\\d{2}[.:]\\d{1,3}>");
     static final Pattern ARTISTS = Pattern.compile(
             "\\s*(?:,|&|/|\\band\\b|\\bfeat\\.?|\\bft\\.?|\\bx\\b)\\s*", Pattern.CASE_INSENSITIVE);
@@ -82,11 +83,13 @@ final class Lyrics {
      * Every source by the name the chooser shows, in the order {@link #find} asks them: the
      * first nine raced, PaxSenix and Genius only when those miss. {@link #ask} goes by this index.
      */
-    static final String[] PROVIDERS = {"lrc.red", "BiniLyrics", "BetterLyrics", "BetterLyrics Portato",
-            "LyricsPlus", "Unison", "YouTube Music", "KuGou", "LRCLIB", "PaxSenix", "Genius"};
-    private static final int BINI = 1;
-    private static final int PAXSENIX = 9;
-    private static final int GENIUS = 10;
+    static final String[] PROVIDERS = {"LiriQo", "lrc.red", "BiniLyrics", "BetterLyrics", "BetterLyrics Portato",
+            "LyricsPlus", "SimpMusic", "Unison", "YouTube Music", "KuGou", "LRCLIB", "PaxSenix", "Genius"};
+    static final int YOUTUBE_MUSIC = 8;
+    private static final int BINI = 2;
+    private static final int SIMP_MUSIC = 6;
+    private static final int PAXSENIX = 11;
+    private static final int GENIUS = 12;
     /** A source's answer when it has no lyrics for the song. */
     private static final Lyrics MISS = new Lyrics("", "", Collections.emptyList(), null, "");
 
@@ -120,6 +123,12 @@ final class Lyrics {
     /** {@code result} gets the song, its lyrics found, on the main thread, or null when no source has them. */
     static void fetch(@NonNull String videoId, String fallbackTitle, String fallbackArtist,
                       @NonNull Consumer<Song> result) {
+        fetch(videoId, fallbackTitle, fallbackArtist, 0L, result);
+    }
+
+    /** {@code result} gets the song, its lyrics found, on the main thread, or null when no source has them. */
+    static void fetch(@NonNull String videoId, String fallbackTitle, String fallbackArtist,
+                      long durationMs, @NonNull Consumer<Song> result) {
         Song known = sFound.get(videoId);
         if (known != null) {
             result.accept(known);
@@ -129,7 +138,7 @@ final class Lyrics {
         POOL.execute(() -> {
             Song found = null;
             try {
-                found = find(videoId, fallbackTitle, fallbackArtist);
+                found = find(videoId, fallbackTitle, fallbackArtist, durationMs);
             } catch (Exception ignored) {
                 // no network, refused, changed answers: no lyrics
             }
@@ -164,23 +173,24 @@ final class Lyrics {
     }
 
     @Nullable
-    private static Song find(String videoId, String fallbackTitle, String fallbackArtist) {
+    private static Song find(String videoId, String fallbackTitle, String fallbackArtist, long durationMs) {
         Track track = null;
         try {
             track = track(videoId);
         } catch (IOException | JSONException ignored) {
             // the video's own title and channel stand in
         }
-        String artist = track != null ? track.artist : fallbackArtist.replaceFirst(" - Topic$", "");
+        String artist = track != null ? track.artist : fallbackArtist.replaceFirst("(?i)\\s*-\\s*Topic$", "");
         String title = cleanTitle(track != null ? track.title : fallbackTitle, artist);
-        int videoSeconds = track != null ? track.seconds : 0;
-        LyricsSources.Recording recording = LyricsSources.identify(title, artist, videoSeconds);
+        int fallbackSec = durationMs > 0 ? (int) (durationMs / 1000L) : 0;
+        int videoSeconds = track != null && track.seconds > 0 ? track.seconds : fallbackSec;
+        LyricsSources.Recording recording = LyricsSources.identify(videoId, title, artist, videoSeconds);
         LyricsSources.Query query = new LyricsSources.Query(title, artist,
                 recording != null ? recording.seconds : videoSeconds, recording != null ? recording.isrc : null);
-        boolean timedOk = (track != null && track.audioTrack) || (recording != null && videoSeconds > 0
-                && Math.abs(recording.seconds - videoSeconds) <= SAME_LENGTH_S);
+        boolean timedOk = (track != null && track.audioTrack) || recording == null || videoSeconds <= 0
+                || Math.abs(recording.seconds - videoSeconds) <= SAME_LENGTH_S;
         String lyricsId = track != null ? track.lyricsId : null;
-        Song song = new Song(query, timedOk, lyricsId);
+        Song song = new Song(videoId, query, timedOk, lyricsId);
 
         // Priority order; sources that are gone or want a key are left out (see LyricsSources)
         List<Future<Lyrics>> racing = new ArrayList<>();
@@ -191,20 +201,25 @@ final class Lyrics {
         }
         try {
             int plain = -1;
+            int winner = -1;
             for (int i = 0; i < racing.size(); i++) {
                 Lyrics found = racing.get(i) != null ? song.answer(i, await(racing.get(i))) : null;
                 if (found == null) {
                     continue;
                 }
-                if (timedOk && found.times != null) {
-                    return song.show(i);
+                if (found.times != null) {
+                    winner = i;
+                    break;
                 }
                 if (plain < 0) {
                     plain = i;
                 }
-                if (!timedOk) {
-                    return song.show(plain); // nothing further down can do better than words
+            }
+            if (winner >= 0) {
+                if (song.lyricsId != null && !song.asked(YOUTUBE_MUSIC) && racing.get(YOUTUBE_MUSIC) != null) {
+                    song.answer(YOUTUBE_MUSIC, await(racing.get(YOUTUBE_MUSIC)));
                 }
+                return song.show(winner);
             }
             // Asked only now, not raced: PaxSenix fetches Apple's 3 MB web player for a token, and
             // Genius scrapes a page, so Genius is kept for when everything else missed.
@@ -239,15 +254,17 @@ final class Lyrics {
     private static Lyrics ask(Song song, int provider) throws Exception {
         LyricsSources.Query query = song.query;
         switch (provider) {
-            case 0: return LyricsSources.lrcRed(query);
+            case 0: return LyricsSources.liriqo(song.videoId, query);
+            case 1: return LyricsSources.lrcRed(query);
             case BINI: return LyricsSources.biniLyrics(query);
-            case 2: return LyricsSources.betterLyrics(query);
-            case 3: return LyricsSources.betterLyricsPortato(query);
-            case 4: return LyricsSources.lyricsPlus(query);
-            case 5: return LyricsSources.unison(query);
-            case 6: return song.lyricsId != null ? youtubeMusic(song.lyricsId, query) : null;
-            case 7: return LyricsSources.kuGou(query);
-            case 8: return lrclib(query);
+            case 3: return LyricsSources.betterLyrics(query);
+            case 4: return LyricsSources.betterLyricsPortato(query);
+            case 5: return LyricsSources.lyricsPlus(query);
+            case SIMP_MUSIC: return LyricsSources.simpMusic(song.videoId, query);
+            case 7: return LyricsSources.unison(query);
+            case YOUTUBE_MUSIC: return song.lyricsId != null ? youtubeMusic(song.lyricsId, query) : null;
+            case 9: return LyricsSources.kuGou(query);
+            case 10: return lrclib(query);
             case PAXSENIX: return LyricsSources.paxSenix(query);
             default: return LyricsSources.genius(query);
         }
@@ -260,6 +277,7 @@ final class Lyrics {
      * is handed on; touched only on the main thread after that.
      */
     static final class Song {
+        final String videoId;
         final LyricsSources.Query query;
         final boolean timedOk;
         @Nullable
@@ -270,6 +288,11 @@ final class Lyrics {
         int shown;
 
         Song(LyricsSources.Query query, boolean timedOk, @Nullable String lyricsId) {
+            this("", query, timedOk, lyricsId);
+        }
+
+        Song(String videoId, LyricsSources.Query query, boolean timedOk, @Nullable String lyricsId) {
+            this.videoId = videoId;
             this.query = query;
             this.timedOk = timedOk;
             this.lyricsId = lyricsId;
@@ -297,11 +320,52 @@ final class Lyrics {
             shown = provider;
             return this;
         }
+
+        /** YouTube Music's own official lyrics (if available). */
+        @Nullable
+        Lyrics officialLyrics() {
+            Lyrics yt = answers[YOUTUBE_MUSIC];
+            return (yt != null && yt != MISS) ? yt : null;
+        }
+
+        /**
+         * Best external synced lyrics (preserving timestamps for the Synced tab + Sync Offset),
+         * or best external plain lyrics if no synced LRC is available.
+         */
+        @Nullable
+        Lyrics syncedExternal() {
+            Lyrics plainFallback = null;
+            for (int i = 0; i < answers.length; i++) {
+                if (i == YOUTUBE_MUSIC) continue;
+                Lyrics a = answers[i];
+                if (a == null || a == MISS) continue;
+                if (a.times != null) return a;
+                if (plainFallback == null) plainFallback = a;
+            }
+            return plainFallback;
+        }
     }
 
     /** These lyrics without their timing. */
     Lyrics untimed() {
         return times == null ? this : new Lyrics(title, artist, lines, null, source);
+    }
+
+    /** Converts Devanagari Hindi lines to Hinglish while keeping Bengali/English and timestamps intact. */
+    Lyrics withHinglish() {
+        boolean any = false;
+        for (String l : lines) {
+            if (HinglishTransliterator.hasDevanagari(l)) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) return this;
+        List<String> out = new ArrayList<>(lines.size());
+        for (String l : lines) {
+            out.add(HinglishTransliterator.toHinglish(l));
+        }
+        return new Lyrics(title, artist, out, times, source);
     }
 
     @Nullable
@@ -378,29 +442,79 @@ final class Lyrics {
         String title = query.title;
         String artist = query.artist;
         int seconds = query.seconds;
-        JSONArray answer = new JSONArray(LyricsSources.get(LRCLIB + URLEncoder.encode(title, "UTF-8")));
-        List<Hit> hits = new ArrayList<>();
-        for (int i = 0; i < answer.length(); i++) {
-            JSONObject hit = answer.optJSONObject(i);
-            if (hit != null) {
-                hits.add(new Hit(hit.optString("artistName"), hit.optDouble("duration", 0),
-                        hit.isNull("syncedLyrics") ? null : hit.optString("syncedLyrics"),
-                        hit.isNull("plainLyrics") ? null : hit.optString("plainLyrics")));
+        // 1. Exact Auris LrcLib.kt strategy: try /api/get first with track_name + artist_name + duration
+        if (seconds > 0 && !artist.isEmpty()) {
+            try {
+                String getUrl = "https://lrclib.net/api/get?track_name=" + URLEncoder.encode(title, "UTF-8")
+                        + "&artist_name=" + URLEncoder.encode(artist, "UTF-8")
+                        + "&duration=" + seconds;
+                JSONObject exact = new JSONObject(LyricsSources.get(getUrl));
+                String synced = exact.isNull("syncedLyrics") ? null : exact.optString("syncedLyrics");
+                if (synced != null && synced.trim().split("\n").length >= MIN_LINES) {
+                    return parseLrc(synced, title, artist, "LRCLIB");
+                }
+            } catch (Exception ignored) {
+                // 404 or network error: fall through to search
             }
         }
-        Hit hit = pick(hits, artist, seconds);
+        // 2. Fuzzy fallback: track_name + artist_name, then track_name, then q=...
+        Hit hit = null;
+        if (!artist.isEmpty()) {
+            hit = searchLrclib(LRCLIB + URLEncoder.encode(title, "UTF-8")
+                    + "&artist_name=" + URLEncoder.encode(artist, "UTF-8"), artist, seconds);
+        }
+        if (hit == null || hit.synced == null) {
+            Hit byTitle = searchLrclib(LRCLIB + URLEncoder.encode(title, "UTF-8"), artist, seconds);
+            if (byTitle != null && (hit == null || (byTitle.synced != null && hit.synced == null))) {
+                hit = byTitle;
+            }
+        }
+        if ((hit == null || hit.synced == null) && !artist.isEmpty()) {
+            Hit byQ = searchLrclib("https://lrclib.net/api/search?q="
+                    + URLEncoder.encode(title + " " + artist, "UTF-8"), artist, seconds);
+            if (byQ != null && (hit == null || (byQ.synced != null && hit.synced == null))) {
+                hit = byQ;
+            }
+        }
+        if (hit == null || hit.synced == null) {
+            Hit byQTitle = searchLrclib("https://lrclib.net/api/search?q="
+                    + URLEncoder.encode(title, "UTF-8"), artist, seconds);
+            if (byQTitle != null && (hit == null || (byQTitle.synced != null && hit.synced == null))) {
+                hit = byQTitle;
+            }
+        }
         if (hit == null) {
             return null;
         }
-        if (timed(hit, seconds)) {
+        if (hit.synced != null && !hit.synced.isEmpty()) {
             return parseLrc(hit.synced, title, artist, "LRCLIB");
         }
-        String plain = hit.plain != null ? hit.plain : hit.synced;
+        String plain = hit.plain != null ? hit.plain : "";
         List<String> lines = new ArrayList<>();
         for (String line : plain.trim().split("\n")) {
             lines.add(WORD_STAMP.matcher(STAMP.matcher(line).replaceAll("")).replaceAll("").trim());
         }
         return new Lyrics(title, artist, lines, null, "LRCLIB");
+    }
+
+    @Nullable
+    private static Hit searchLrclib(String url, String artist, int seconds) {
+        try {
+            JSONArray answer = new JSONArray(LyricsSources.get(url));
+            List<Hit> hits = new ArrayList<>();
+            for (int i = 0; i < answer.length(); i++) {
+                JSONObject hit = answer.optJSONObject(i);
+                if (hit != null) {
+                    hits.add(new Hit(hit.optString("artistName"), hit.optDouble("duration", 0),
+                            hit.isNull("syncedLyrics") ? null : hit.optString("syncedLyrics"),
+                            hit.isNull("plainLyrics") ? null : hit.optString("plainLyrics")));
+                }
+            }
+            Hit hit = pick(hits, artist, seconds);
+            return hit != null ? hit : pick(hits, "", seconds);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     /** One LRCLIB search answer. */
@@ -422,7 +536,8 @@ final class Lyrics {
 
     /**
      * The hit by one of this song's artists, timed to this video's length if one is, else the nearest
-     * length; null when none is. A hit by somebody else is a different song with the same name.
+     * length; null when none is. Pass empty {@code artist} for Auris-style duration-only fallback
+     * when YouTube reports a label channel (e.g. T-Series).
      */
     @Nullable
     static Hit pick(List<Hit> hits, String artist, int seconds) {
@@ -440,9 +555,11 @@ final class Lyrics {
         return best;
     }
 
-    /** Lower is better: a timed match first, then the nearest length. */
+    /** Lower is better: a timed match first, then synced with closest length, then nearest length. */
     private static double rank(Hit hit, int seconds) {
-        return (timed(hit, seconds) ? 0 : 100_000) + (seconds > 0 ? Math.abs(hit.duration - seconds) : 0);
+        boolean hasSynced = hit.synced != null && !hit.synced.trim().isEmpty();
+        return (timed(hit, seconds) ? 0 : hasSynced ? 50_000 : 100_000)
+                + (seconds > 0 ? Math.abs(hit.duration - seconds) : 0);
     }
 
     static boolean timed(Hit hit, int seconds) {
@@ -486,15 +603,23 @@ final class Lyrics {
         return name.isEmpty() ? title.trim() : name;
     }
 
-    /** "[mm:ss.xx] words" lines, by time; a line under several stamps (a chorus) is at each of them. */
+    /** "[mm:ss.xx] words" lines, by time; honors [offset:ms] tags and sorts timestamps. */
     static Lyrics parseLrc(String lrc, String title, String artist, String source) {
+        long fileOffsetMs = 0L;
+        Matcher om = OFFSET_TAG.matcher(lrc);
+        if (om.find()) {
+            try {
+                fileOffsetMs = Long.parseLong(om.group(1));
+            } catch (NumberFormatException ignored) {
+            }
+        }
         List<Map.Entry<Long, String>> timed = new ArrayList<>();
         for (String raw : lrc.split("\n")) {
             Matcher stamp = STAMP.matcher(raw);
             List<Long> at = new ArrayList<>();
             int end = 0;
             while (stamp.find() && stamp.start() == end) {
-                at.add(ms(stamp));
+                at.add(Math.max(0L, ms(stamp) - fileOffsetMs));
                 end = stamp.end();
             }
             String text = WORD_STAMP.matcher(raw.substring(end)).replaceAll("").trim();

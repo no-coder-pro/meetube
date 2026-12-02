@@ -2,7 +2,6 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_dimension_sheet"
     android:orientation="vertical"
     android:paddingBottom="20dp">
 
@@ -27,7 +26,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Dimension Spatial Audio FX"
+            android:text="Dimension Fx"
             android:textColor="@color/mobile_color_on_surface"
             android:textSize="17sp"
             android:textStyle="bold" />
@@ -36,7 +35,7 @@
             android:id="@+id/dimension_sheet_reset"
             android:layout_width="wrap_content"
             android:layout_height="32dp"
-            android:background="@drawable/bg_dimension_button"
+            android:background="@drawable/bg_glass_pill"
             android:gravity="center"
             android:paddingHorizontal="14dp"
             android:text="Reset"

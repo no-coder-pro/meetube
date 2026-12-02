@@ -43,7 +43,7 @@ public final class NavHider extends RecyclerView.OnScrollListener {
     public NavHider(View bar, boolean top) {
         mBar = bar;
         mTop = top;
-        mSlopPx = Math.round(24 * bar.getResources().getDisplayMetrics().density);
+        mSlopPx = Math.round(32 * bar.getResources().getDisplayMetrics().density);
     }
 
     @Override

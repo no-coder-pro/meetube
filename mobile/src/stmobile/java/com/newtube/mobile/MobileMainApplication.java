@@ -1167,9 +1167,10 @@ public class MobileMainApplication extends MainApplication {
 
         // MEETUBE(app icon): a new launcher icon is applied once nothing of the app is on screen;
         // not while a player plays on in the background (the alias switch closes its task).
-        if (level == TRIM_MEMORY_UI_HIDDEN
+        if (level >= TRIM_MEMORY_UI_HIDDEN
                 && com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter.instance(this).getView() == null) {
             com.newtube.mobile.ui.common.AppIcon.applyPending(this);
+            cleanAppCacheAsync(this);
         }
 
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
@@ -1178,6 +1179,61 @@ public class MobileMainApplication extends MainApplication {
             }
             VideoInfoService.releaseSigRuntime();
         }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean sCleaningCache =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    public static void cleanAppCacheAsync(Context context) {
+        if (!sCleaningCache.compareAndSet(false, true)) {
+            return;
+        }
+        Context appCtx = context.getApplicationContext();
+        io.reactivex.rxjava3.schedulers.Schedulers.io().scheduleDirect(() -> {
+            try {
+                com.newtube.mobile.player.Media3PlayerCache.clear(appCtx);
+                com.bumptech.glide.Glide.get(appCtx).clearDiskCache();
+                deleteDirContents(appCtx.getCacheDir(), "media3-media-cache", "image_manager_disk_cache");
+                deleteDirContents(appCtx.getExternalCacheDir());
+            } catch (Throwable ignored) {
+                // best-effort cache cleanup on exit/background
+            } finally {
+                sCleaningCache.set(false);
+            }
+        });
+    }
+
+    private static void deleteDirContents(@androidx.annotation.Nullable java.io.File dir, String... skipNames) {
+        if (dir == null || !dir.isDirectory()) return;
+        java.io.File[] children = dir.listFiles();
+        if (children == null) return;
+        for (java.io.File child : children) {
+            boolean skip = false;
+            String name = child.getName();
+            for (String s : skipNames) {
+                if (s.equals(name)) {
+                    skip = true;
+                    break;
+                }
+            }
+            if (!skip) {
+                deleteRecursively(child);
+            }
+        }
+    }
+
+    private static void deleteRecursively(java.io.File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            java.io.File[] children = file.listFiles();
+            if (children != null) {
+                for (java.io.File child : children) {
+                    deleteRecursively(child);
+                }
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
     }
 
     @Override

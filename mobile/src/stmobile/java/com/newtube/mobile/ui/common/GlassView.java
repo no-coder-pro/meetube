@@ -191,9 +191,10 @@ public class GlassView extends FrameLayout {
     /** RuntimeShaders (API 33+), kept as Object so older phones never resolve the class. */
     @Nullable private Object mLens;
     @Nullable private Object mHighlight;
+    @Nullable private com.example.liquidglass.LiquidGlassView mLibGlass;
 
     private final ViewTreeObserver.OnPreDrawListener mTrackPosition = () -> {
-        if (mSource != null && hasMoved()) {
+        if (mSource != null && !(mLibGlass != null && mLibGlass.getVisibility() == VISIBLE) && hasMoved()) {
             invalidate(); // re-record at the new offset; content changes need no help
         }
         return true;
@@ -304,6 +305,9 @@ public class GlassView extends FrameLayout {
     /** The colour laid over the frost (its alpha is how strong), e.g. a song cover's accent. */
     public void setTint(int tint) {
         mTint = tint;
+        if (mLibGlass != null && mLibGlass.getVisibility() == VISIBLE) {
+            applyLibGlassStyle();
+        }
         invalidate();
     }
 
@@ -317,6 +321,7 @@ public class GlassView extends FrameLayout {
         mOnGlass = true; // the tint as given, transparent, never the opaque no-backdrop fill
         setElevation(0f);
         setClipToOutline(false);
+        syncLibGlass();
         invalidate();
     }
 
@@ -328,6 +333,7 @@ public class GlassView extends FrameLayout {
         if (px > 0 && h > 0) { // already laid out: the gradient now, not at the next size change
             mFadePaint.setShader(new LinearGradient(0, h - px, 0, h, 0xFF000000, 0x00000000, Shader.TileMode.CLAMP));
         }
+        syncLibGlass();
         invalidate();
     }
 
@@ -335,6 +341,9 @@ public class GlassView extends FrameLayout {
     public void setBlur(float dp) {
         mBlurDp = dp;
         mEffectW = -1; // rebuild the effect on the next draw
+        if (mLibGlass != null && mLibGlass.getVisibility() == VISIBLE) {
+            applyLibGlassStyle();
+        }
         invalidate();
     }
 
@@ -353,7 +362,90 @@ public class GlassView extends FrameLayout {
             mNode = new RenderNode("MeeTube glass");
         }
         mRecordedX = Integer.MIN_VALUE;
+        syncLibGlass();
         invalidate();
+    }
+
+    private boolean canUseLibGlass() {
+        return mLiquid && !mOnGlass && mFadeBottom == 0 && mSource != null && !BatterySaver.lite();
+    }
+
+    private boolean isNightMode() {
+        return (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void syncLibGlass() {
+        if (!canUseLibGlass()) {
+            if (mLibGlass != null) {
+                mLibGlass.setVisibility(GONE);
+                mLibGlass.setBackdropSource(null);
+            }
+            return;
+        }
+        if (mLibGlass == null) {
+            mLibGlass = new com.example.liquidglass.LiquidGlassView(getContext()) {
+                @Override
+                public boolean onTouchEvent(android.view.MotionEvent event) {
+                    return false;
+                }
+            };
+            mLibGlass.setClickable(false);
+            mLibGlass.setFocusable(false);
+            mLibGlass.setEnableShadow(false);
+            mLibGlass.setEnablePressEffect(false);
+            mLibGlass.setEnableBackdropBlur(true);
+            mLibGlass.setEnableEdgeHighlight(true);
+            mLibGlass.setEnableChromaticDispersion(true);
+            mLibGlass.setEnableSensorHighlight(true);
+            addView(mLibGlass, 0, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        }
+        mLibGlass.setVisibility(VISIBLE);
+        mLibGlass.setBackdropSource(mSource);
+        int w = getWidth();
+        int h = getHeight();
+        if (w > 0 && h > 0) {
+            mLibGlass.setCornerRadius(radius(w, h));
+        }
+        applyLibGlassStyle();
+    }
+
+    private void applyLibGlassStyle() {
+        if (mLibGlass == null) return;
+        boolean night = isNightMode();
+        mLibGlass.setMaterial(com.example.liquidglass.GlassMaterial.REGULAR);
+        mLibGlass.setOverLight(!night);
+        mLibGlass.setEnableAdaptiveTint(false);
+        float blurDp = night ? Math.max(mBlurDp, 22f) : Math.max(mBlurDp, 18f);
+        mLibGlass.setBlurAmount(blurDp * mDensity);
+
+        int tint = mTint;
+        if (!night) {
+            if (tint == 0x66121212) {
+                tint = 0xA6FFFFFF;
+            } else {
+                int alpha = (tint >>> 24) & 0xFF;
+                float lum = (0.299f * android.graphics.Color.red(tint)
+                        + 0.587f * android.graphics.Color.green(tint)
+                        + 0.114f * android.graphics.Color.blue(tint)) / 255f;
+                if (lum > 0.5f && alpha < 0x96) {
+                    tint = (tint & 0x00FFFFFF) | (0x96 << 24);
+                }
+            }
+        } else if (tint == 0x66121212) {
+            tint = 0x7A141418;
+        }
+        mLibGlass.setGlassTint(tint);
+
+        mLibGlass.setEdgeHighlightBorderWidth((night ? 0.75f : 1.0f) * mDensity);
+        mLibGlass.setEdgeHighlightOpacity(night ? 0.30f : 0.65f);
+        mLibGlass.setBevelWidth((night ? 6f : 6f) * mDensity);
+        mLibGlass.setRefractionHeight((night ? 8f : 7f) * mDensity);
+        mLibGlass.setRefractionFalloff(night ? 1.25f : 1.3f);
+        mLibGlass.setDispersionFactor(night ? 0.06f : 0.04f);
+        mLibGlass.setDispersionThickness((night ? 5f : 4f) * mDensity);
+        mLibGlass.setDispersionGain(night ? 1.05f : 1.0f);
     }
 
     @Override
@@ -377,8 +469,35 @@ public class GlassView extends FrameLayout {
     }
 
     @Override
+    protected void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (mLibGlass != null && mLibGlass.getVisibility() == VISIBLE) {
+            applyLibGlassStyle();
+        }
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        int w = right - left;
+        int h = bottom - top;
+        if (mLibGlass != null && mLibGlass.getVisibility() == VISIBLE && w > 0 && h > 0) {
+            if (mLibGlass.getMeasuredWidth() != w || mLibGlass.getMeasuredHeight() != h) {
+                mLibGlass.measure(
+                        MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+                mLibGlass.layout(0, 0, w, h);
+            }
+            mLibGlass.setCornerRadius(radius(w, h));
+        }
+    }
+
+    @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        if (mLibGlass != null && w > 0 && h > 0) {
+            mLibGlass.setCornerRadius(radius(w, h));
+        }
         mRimRect.set(0, 0, w, h);
         // MEETUNE(fold): the mini pill and its two circles resize every frame while the bar folds;
         // compiling a fresh AGSL shader per frame (rim and lens) stuttered. One each, new uniforms.
@@ -397,6 +516,10 @@ public class GlassView extends FrameLayout {
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
+        if (mLibGlass != null && mLibGlass.getVisibility() == VISIBLE && canUseLibGlass()) {
+            super.onDraw(canvas);
+            return;
+        }
         boolean live = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && mNode != null && mSource != null
                 && !BatterySaver.lite() // MEETUBE(issue #93): the tint alone
                 && mSource.node != null && canvas.isHardwareAccelerated() && getWidth() > 0 && getHeight() > 0;
@@ -414,11 +537,19 @@ public class GlassView extends FrameLayout {
             int frostedAlpha = Math.max(tintAlpha, 0xD4); // ~83% frosted opacity
             mTintPaint.setColor(baseColor | (frostedAlpha << 24));
         }
-        canvas.drawRect(0, 0, getWidth(), getHeight(), mTintPaint);
+        float r = radius(getWidth(), getHeight());
+        if (r > 0) {
+            canvas.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, mTintPaint);
+        } else {
+            canvas.drawRect(0, 0, getWidth(), getHeight(), mTintPaint);
+        }
         if (mLiquid) {
             // MEETUBE(amoled): only the floating glass is grainy - the flat top bar stays true black.
-            canvas.drawRect(0, 0, getWidth(), getHeight(), mNoisePaint);
-            float r = radius(getWidth(), getHeight());
+            if (r > 0) {
+                canvas.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, mNoisePaint);
+            } else {
+                canvas.drawRect(0, 0, getWidth(), getHeight(), mNoisePaint);
+            }
             canvas.drawRoundRect(mRimRect, r, r, mRimPaint);
         }
         if (faded >= 0) {

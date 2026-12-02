@@ -62,7 +62,7 @@ public final class DownloadsBridge implements VideoDownloads.Handler {
             List<DownloadItem> items = DownloadRegistry.instance(mContext).itemsNewestFirst();
             Map<String, Video> alive = new HashMap<>();
             for (DownloadItem item : items) {
-                if (item.song) continue; // MEETUNE: songs are on MeeTune's own Downloads
+                if (item.song || item.isAudioOnly()) continue; // MEETUNE: audio/songs belong in MeeTune's Downloads
                 Video card = videoFor(item);
                 alive.put(item.id, card);
                 result.add(card);

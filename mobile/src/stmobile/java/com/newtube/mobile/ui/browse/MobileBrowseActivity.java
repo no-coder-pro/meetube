@@ -438,13 +438,34 @@ public class MobileBrowseActivity extends MobileActivity
         refreshUpdateBadge();
         mBottomNav.postDelayed(mAnnounceUpdateInstalled, UPDATED_NOTICE_DELAY_MS);
 
-        // Android 13+ (targetSdk 35): POST_NOTIFICATIONS is a runtime permission - without it
-        // the media-playback notification never shows on a fresh install. Ask plainly on every
-        // cold start until granted; the framework itself stops showing the dialog after two
-        // denials, so no extra bookkeeping (and no custom rationale UI) is needed.
-        if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_POST_NOTIFICATIONS);
+        requestStartupPermissions();
+    }
+
+    private static final int REQUEST_STARTUP_PERMISSIONS = 202;
+
+    private void requestStartupPermissions() {
+        List<String> needed = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_MEDIA_AUDIO);
+            }
+            if (checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_MEDIA_VIDEO);
+            }
+        } else {
+            if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+            if (Build.VERSION.SDK_INT <= 29
+                    && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            }
+        }
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), REQUEST_STARTUP_PERMISSIONS);
         }
     }
 
@@ -487,10 +508,9 @@ public class MobileBrowseActivity extends MobileActivity
         mSearchButton = findViewById(R.id.mobile_search_button);
         mCastButton = findViewById(R.id.mobile_cast_button);
         mBellButton = findViewById(R.id.mobile_bell_button);
-        // MEETUBE(issue #326): the phone has no notification inbox (YouTube refuses it to the app's
-        // sign-in), so the bell opens Settings > Notifications: the channels whose uploads notify.
-        mBellButton.setOnClickListener(v -> startActivity(com.newtube.mobile.ui.settings.MobileSettingsActivity.intent(
-                this, com.newtube.mobile.ui.settings.SettingsPages.NOTIFICATIONS)));
+        // Opens the YouTube Notification Inbox (via WebSession), with a settings gear inside
+        // for local NewUploadsWorker upload notifications.
+        mBellButton.setOnClickListener(v -> NotificationsSheet.show(getSupportFragmentManager()));
         // A long press on any top bar button: the settings that add or remove them.
         View.OnLongClickListener barSettings = v -> {
             startActivity(com.newtube.mobile.ui.settings.MobileSettingsActivity.intent(
@@ -1645,8 +1665,16 @@ public class MobileBrowseActivity extends MobileActivity
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         // Cast picker's local-network gate (the POST_NOTIFICATIONS request needs no follow-up).
         CastPickerLauncher.handlePermissionResult(this, requestCode, CastPickerLauncher::presentPlain);
-        if (requestCode == 201 && grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            refreshFeed();
+        if ((requestCode == 201 || requestCode == REQUEST_STARTUP_PERMISSIONS) && grantResults.length > 0) {
+            for (int i = 0; i < permissions.length && i < grantResults.length; i++) {
+                if (grantResults[i] == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        && (Manifest.permission.READ_EXTERNAL_STORAGE.equals(permissions[i])
+                        || Manifest.permission.READ_MEDIA_AUDIO.equals(permissions[i])
+                        || Manifest.permission.READ_MEDIA_VIDEO.equals(permissions[i]))) {
+                    refreshFeed();
+                    break;
+                }
+            }
         }
     }
 
@@ -2166,7 +2194,7 @@ public class MobileBrowseActivity extends MobileActivity
     private final com.newtube.mobile.ui.common.NavHider.Morph mSearchMorph = new com.newtube.mobile.ui.common.NavHider.Morph() {
         @Override
         public boolean hide(float travel) {
-            if (mSearchFab == null || mNavHeld || mBottomNav.getMenu().findItem(SEARCH_ITEM_ID) == null) {
+            if (mSearchFab == null || mNavHeld) {
                 return false;
             }
             mSearchFabOut = true;
@@ -2191,67 +2219,90 @@ public class MobileBrowseActivity extends MobileActivity
      * shrinks and come back as it reaches the bar's size; the Search icon the other way round. A
      * morph cut short turns round from the shape it had reached.
      */
+    private float mNavFold;
+
     private void morphSearch(boolean toButton, float travel) {
         View fab = mSearchFab;
         View bar = findViewById(R.id.mobile_nav_glass);
-        View icon = ((ViewGroup) fab).getChildAt(0);
-        boolean shown = fab.getVisibility() == View.VISIBLE;
+        View icon = findMorphIcon((ViewGroup) fab);
         cancelSearchMorph();
         fab.animate().cancel();
-        android.graphics.Rect button = searchButtonRect();
-        android.graphics.Rect whole = new android.graphics.Rect(bar.getLeft(), bar.getTop(), bar.getRight(), bar.getBottom());
-        android.graphics.Rect from = shown ? new android.graphics.Rect(fab.getLeft(), fab.getTop(), fab.getRight(), fab.getBottom())
-                : toButton ? whole : button;
-        android.graphics.Rect to = toButton ? button : whole;
-        float barFrom = bar.getAlpha();
-        float iconFrom = shown ? icon.getAlpha() : 0f;
-        fab.setAlpha(1f);
-        icon.setAlpha(iconFrom);
-        fab.setVisibility(View.VISIBLE);
+        bar.animate().cancel();
+        bar.setTranslationZ(0f);
         bar.setTranslationY(0f);
-        bar.setTranslationZ(1f); // the tabs fade over the glass, not under it
+        bar.setScaleX(1f);
+        bar.setScaleY(1f);
+        fab.setScaleX(1f);
+        fab.setScaleY(1f);
 
-        // MEETUBE(search fab): back to the bar without passing it: a bulge over the whole bar's width
-        // landed ~30px out past its end, doubling the edge as the bar faded in under it.
-        Motion.Spring spring = toButton ? new Motion.Spring(0f, 1f, 0f, 300f, 0.68f, 0.002f)
-                : new Motion.Spring(0f, 1f, 0f, 340f, 1f, 0.002f);
-        android.animation.ValueAnimator morph = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        morph.setDuration(Math.max(1, spring.durationMs));
-        morph.setInterpolator(spring);
+        float target = toButton ? 1f : 0f;
+        if (Math.abs(mNavFold - target) < 0.001f) {
+            applyNavFold(fab, bar, icon, target);
+            followNav();
+            return;
+        }
+        android.graphics.Rect button = searchButtonRect();
+        int wholeW = bar.getWidth() > 0 ? bar.getWidth() : button.width();
+        int wholeH = bar.getHeight() > 0 ? bar.getHeight() : button.height();
+        float centerShiftY = (bar.getTop() + wholeH / 2f) - button.centerY();
+
+        android.animation.ValueAnimator morph = android.animation.ValueAnimator.ofFloat(mNavFold, target);
+        morph.setDuration(380);
+        morph.setInterpolator(Motion.STANDARD);
         morph.addUpdateListener(a -> {
-            float t = (float) a.getAnimatedValue();
-            fab.layout(lerp(from.left, to.left, t), lerp(from.top, to.top, t),
-                    lerp(from.right, to.right, t), lerp(from.bottom, to.bottom, t));
-            float f = a.getAnimatedFraction();
-            if (toButton) {
-                bar.setAlpha(barFrom * (1f - clamp01(f / 0.3f)));
-                icon.setAlpha(iconFrom + (1f - iconFrom) * clamp01((f - 0.25f) / 0.4f));
-            } else {
-                bar.setAlpha(barFrom + (1f - barFrom) * clamp01((f - 0.35f) / 0.35f));
-                icon.setAlpha(iconFrom * (1f - clamp01(f / 0.2f)));
+            mNavFold = (float) a.getAnimatedValue();
+            ViewGroup.LayoutParams lp = fab.getLayoutParams();
+            int w = lerp(wholeW, button.width(), mNavFold);
+            int h = lerp(wholeH, button.height(), mNavFold);
+            if (lp.width != w || lp.height != h) {
+                lp.width = w;
+                lp.height = h;
+                fab.setLayoutParams(lp);
             }
+            fab.setTranslationY(centerShiftY * (1f - mNavFold));
+            applyNavFold(fab, bar, icon, mNavFold);
         });
         morph.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {
                 if (mSearchMorphAnim != animation) {
-                    return; // turned round: the new morph owns the views
+                    return;
                 }
                 mSearchMorphAnim = null;
-                bar.setTranslationZ(0f);
-                if (toButton) {
-                    bar.setAlpha(0f);
-                    bar.setTranslationY(travel); // out of the way of taps, as NavHider's slide leaves it
-                } else {
-                    bar.setAlpha(1f);
-                    fab.setVisibility(View.INVISIBLE);
-                    fab.requestLayout(); // back to its own corner for next time
-                }
+                mNavFold = target;
+                ViewGroup.LayoutParams lp = fab.getLayoutParams();
+                lp.width = button.width();
+                lp.height = button.height();
+                fab.setLayoutParams(lp);
+                fab.setTranslationY(0f);
+                applyNavFold(fab, bar, icon, target);
             }
         });
         mSearchMorphAnim = morph;
         morph.start();
         followNav();
+    }
+
+    private static void applyNavFold(View fab, View bar, @Nullable View icon, float f) {
+        float swap = Math.min(1f, f / 0.2f);
+        bar.setAlpha(1f - swap);
+        bar.setVisibility(swap >= 1f ? View.INVISIBLE : View.VISIBLE);
+        fab.setAlpha(swap);
+        fab.setVisibility(f > 0f ? View.VISIBLE : View.INVISIBLE);
+        if (icon != null) {
+            icon.setAlpha(clamp01((f - 0.35f) / 0.5f));
+        }
+    }
+
+    @Nullable
+    private static View findMorphIcon(ViewGroup group) {
+        for (int i = group.getChildCount() - 1; i >= 0; i--) {
+            View child = group.getChildAt(i);
+            if (child instanceof android.widget.ImageView) {
+                return child;
+            }
+        }
+        return null;
     }
 
     private void cancelSearchMorph() {
@@ -2262,12 +2313,17 @@ public class MobileBrowseActivity extends MobileActivity
         }
     }
 
+    private int mSearchButtonSize;
+
     /** Where the bubble rests: its corner, by its layout params (its bounds move while it morphs). */
     private android.graphics.Rect searchButtonRect() {
         View fab = mSearchFab;
         View root = (View) fab.getParent();
         ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) fab.getLayoutParams();
-        int size = params.width;
+        if (mSearchButtonSize <= 0) {
+            mSearchButtonSize = params.width > 0 ? params.width : Math.round(56 * getResources().getDisplayMetrics().density);
+        }
+        int size = mSearchButtonSize;
         int bottom = root.getHeight() - params.bottomMargin;
         int left = NavTabs.searchFabLeft(this) ? params.leftMargin : root.getWidth() - params.rightMargin - size;
         return new android.graphics.Rect(left, bottom - size, left + size, bottom);
@@ -3317,24 +3373,26 @@ public class MobileBrowseActivity extends MobileActivity
         }
 
         if (isDownloadsSectionShowing() && video != null && (video.isLocal() || (video.videoId != null && video.videoId.startsWith("local_")))) {
-            new androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle(video.title)
-                    .setItems(new CharSequence[]{"Delete from device"}, (dialog, which) -> {
-                        boolean ok = LocalMediaScanner.deleteLocalMedia(this, video.localUri);
-                        if (!ok && LocalMediaScanner.needsSdCardAccess(this, video.localUri)) {
-                            mPendingSdDeleteVideo = video;
-                            Intent intent = LocalMediaScanner.buildSdCardAccessIntent(this, video.localUri);
-                            if (intent != null) {
-                                startActivityForResult(intent, REQ_SD_DELETE);
-                                return;
-                            }
-                        }
-                        com.newtube.mobile.ui.common.MobileSnackbar.show(this, ok ? "Deleted from device" : "Could not delete file");
-                        if (ok) {
-                            mCurrentVideos.remove(video);
-                            submitGrid();
-                        }
-                    })
+            com.newtube.mobile.ui.common.Haptics.watch(
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.MobileAlertDialog)
+                            .setTitle(video.title)
+                            .setItems(new CharSequence[]{"Delete from device"}, (dialog, which) -> {
+                                boolean ok = LocalMediaScanner.deleteLocalMedia(this, video.localUri);
+                                if (!ok && LocalMediaScanner.needsSdCardAccess(this, video.localUri)) {
+                                    mPendingSdDeleteVideo = video;
+                                    Intent intent = LocalMediaScanner.buildSdCardAccessIntent(this, video.localUri);
+                                    if (intent != null) {
+                                        startActivityForResult(intent, REQ_SD_DELETE);
+                                        return;
+                                    }
+                                }
+                                com.newtube.mobile.ui.common.MobileSnackbar.show(this, ok ? "Deleted from device" : "Could not delete file");
+                                if (ok) {
+                                    mCurrentVideos.remove(video);
+                                    submitGrid();
+                                }
+                            })
+                            .create())
                     .show();
             return true;
         }
@@ -4042,10 +4100,12 @@ public class MobileBrowseActivity extends MobileActivity
         int searchPosition = NavTabs.searchPosition(this);
         int first = NavTabs.get(this, NavTabs.FIRST);
         int second = NavTabs.get(this, NavTabs.SECOND);
+        int third = NavTabs.get(this, NavTabs.THIRD);
         int searchOrder = 0;
         for (BrowseSection section : navSections) {
             int id = section.getId();
-            if (id == MediaGroup.TYPE_HOME || (id == first && searchPosition > 0) || (id == second && searchPosition > 1)) {
+            if (id == MediaGroup.TYPE_HOME || (id == first && searchPosition > 0)
+                    || (id == second && searchPosition > 1) || (id == third && searchPosition > 2)) {
                 searchOrder++;
             }
         }
@@ -4220,9 +4280,9 @@ public class MobileBrowseActivity extends MobileActivity
 
         int[] ids = {
                 NavTabs.showHome(this) ? MediaGroup.TYPE_HOME : NavTabs.NONE,
-                MediaGroup.TYPE_SHORTS,
-                MediaGroup.TYPE_SUBSCRIPTIONS,
-                VideoDownloads.SECTION_ID
+                NavTabs.get(this, NavTabs.FIRST),
+                NavTabs.get(this, NavTabs.SECOND),
+                NavTabs.get(this, NavTabs.THIRD)
         };
         for (int id : ids) {
             BrowseSection match = id == NavTabs.NONE ? null : findPreferredSection(enabledSections, chosen, id,
@@ -4306,9 +4366,6 @@ public class MobileBrowseActivity extends MobileActivity
             fabParams.endToEnd = fabLeft ? androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.UNSET
                     : androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
             mSearchFab.setLayoutParams(fabParams);
-        }
-        if (searchOnTop && mSearchFabOut) {
-            showNav(); // Search went up top: the bubble opens back into the bar
         }
         if (mMiniPip != null) {
             mMiniPip.onResume();
@@ -4627,6 +4684,9 @@ public class MobileBrowseActivity extends MobileActivity
         cancelFeedSwap(); // NEWTUBE(feed-swap)
         mContentGrid.removeCallbacks(mRestoreItemAnimator);
         MiniPlayerBridge.unregisterMiniHost(this);
+        if (isFinishing() && PlaybackPresenter.instance(this).getView() == null) {
+            com.newtube.mobile.MobileMainApplication.cleanAppCacheAsync(this);
+        }
         DownloadRegistry.instance(this).removeListener(mDownloadsListener);
         AppUpdates.instance(this).removeListener(mUpdatesListener);
         mBottomNav.removeCallbacks(mAnnounceUpdateInstalled);

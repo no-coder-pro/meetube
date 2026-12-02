@@ -712,7 +712,8 @@ final class AppPages {
         // MEETUBE(bar reset): Home, Shorts, Search, Subs, You - Search in the bar, not on top.
         rows.add(SettingsRow.action(context.getString(R.string.mobile_settings_tabs_reset),
                 context.getString(R.string.mobile_settings_tabs_reset_summary), page -> {
-                    NavTabs.setLayout(context, MediaGroup.TYPE_SHORTS, MediaGroup.TYPE_SUBSCRIPTIONS, 1, false);
+                    NavTabs.setLayout(context, MediaGroup.TYPE_SHORTS, MediaGroup.TYPE_SUBSCRIPTIONS,
+                            com.liskovsoft.smartyoutubetv2.common.misc.VideoDownloads.SECTION_ID, 1, true);
                     page.rebuild();
                 }));
         rows.add(startScreen(context)); // MEETUBE(start screen): next to the bar it opens on

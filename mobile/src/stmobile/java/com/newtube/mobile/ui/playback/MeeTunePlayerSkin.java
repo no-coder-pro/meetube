@@ -93,7 +93,7 @@ public final class MeeTunePlayerSkin {
         Format audioFormat();
     }
 
-    private static final long TICK_MS = 250; // the sung line keeps up
+    private static final long TICK_MS = 120; // crisp lyrics & seek updates
 
     private final View mRoot;
     private final Controls mControls;
@@ -121,7 +121,7 @@ public final class MeeTunePlayerSkin {
             backFromGames();
         }
     };
-    private static final long LEAD_MS = 300; // as LyricsSheet: a line lights as it starts
+    private static final long LEAD_MS = 200; // tight beat-level highlight lead
     private static final long HANDS_OFF_MS = 4_000;
     private int mMode = NORMAL;
     private final View mPage;
@@ -137,6 +137,11 @@ public final class MeeTunePlayerSkin {
     private final android.graphics.drawable.Drawable mLyricsButtonBg;
     @Nullable
     private Lyrics mLyrics;
+    @Nullable
+    private Lyrics.Song mLyricsSong;
+    private ViewGroup mLyricsDots;
+    private View mLyricsOffsetPill;
+    private TextView mLyricsOffsetValue;
     /** The menu's Lyrics offset, this song's: a positive one lights each line sooner. */
     private long mLyricsOffset;
     private boolean mLyricsAsked;
@@ -194,11 +199,21 @@ public final class MeeTunePlayerSkin {
         mAudio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         mPage = mRoot.findViewById(R.id.meetune_player_lyrics_page);
         mControlsColumn = mRoot.findViewById(R.id.meetune_player_controls);
+        mControlsColumn.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (t != ot) fitArt();
+        });
         mTitleRow = mRoot.findViewById(R.id.meetune_player_title_row);
         mLineRow = mRoot.findViewById(R.id.meetune_player_line_row);
         mLine = mRoot.findViewById(R.id.meetune_player_line);
         mLyricsScroll = mRoot.findViewById(R.id.meetune_player_lyrics_scroll);
         mLyricLines = mRoot.findViewById(R.id.meetune_player_lyrics_lines);
+        mLyricsDots = mRoot.findViewById(R.id.meetune_lyrics_dots);
+        mLyricsOffsetPill = mRoot.findViewById(R.id.meetune_lyrics_offset_pill);
+        mLyricsOffsetValue = mRoot.findViewById(R.id.meetune_lyrics_offset_value);
+        if (mLyricsDots != null) mLyricsDots.setOnClickListener(v -> cycleLyricsProvider(1));
+        mRoot.findViewById(R.id.meetune_lyrics_offset_minus).setOnClickListener(v -> adjustLyricsOffset(-500));
+        mRoot.findViewById(R.id.meetune_lyrics_offset_plus).setOnClickListener(v -> adjustLyricsOffset(500));
+        mLyricsOffsetValue.setOnClickListener(v -> adjustLyricsOffset(-mLyricsOffset));
         mHeadLike = mRoot.findViewById(R.id.meetune_player_head_like);
         mHeadMore = mRoot.findViewById(R.id.meetune_player_head_more);
         mLyricsButton = mRoot.findViewById(R.id.meetune_player_lyrics);
@@ -319,8 +334,27 @@ public final class MeeTunePlayerSkin {
         mLineRow.setOnClickListener(v -> {
             setMode(LYRICS);
         });
-        mRoot.findViewById(R.id.meetune_player_focus).setOnClickListener(v -> setFocus(!mFocus));
+        mRoot.findViewById(R.id.meetune_player_focus).setOnClickListener(v -> {
+            if (mMode == LYRICS || mMode == FULL) {
+                View dimPanel = mRoot.findViewById(R.id.meetune_player_dimension_panel);
+                if (mFocus) {
+                    setFocus(false);
+                } else if (dimPanel != null && dimPanel.getVisibility() != View.VISIBLE) {
+                    android.transition.TransitionManager.beginDelayedTransition((ViewGroup) mRoot,
+                            new android.transition.AutoTransition().setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER)
+                                    .setDuration(360).setInterpolator(com.newtube.mobile.ui.common.Motion.STANDARD));
+                    dimPanel.setVisibility(View.VISIBLE);
+                    mRoot.findViewById(R.id.meetune_player_focus).animate().rotation(0f).setDuration(360)
+                            .setInterpolator(com.newtube.mobile.ui.common.Motion.STANDARD).start();
+                } else {
+                    setFocus(true);
+                }
+            } else {
+                setFocus(!mFocus);
+            }
+        });
         mLyricLines.setOnClickListener(v -> setMode(mMode == FULL ? LYRICS : FULL)); // a tap: the whole page, and back
+        ((LyricsScroll) mLyricsScroll).setOnHorizontalSwipe(this::cycleLyricsProvider);
         mLyricsScroll.setOnTouchListener((v, event) -> {
             mTouchedAt = android.os.SystemClock.uptimeMillis(); // reading ahead: the sung line waits
             return false;
@@ -1038,7 +1072,7 @@ public final class MeeTunePlayerSkin {
             int gone = land ? View.GONE : View.VISIBLE;
             ((View) mRoot.findViewById(R.id.meetune_player_mode).getParent().getParent()).setVisibility(gone);
             mRoot.findViewById(R.id.meetune_player_focus).setVisibility(gone);
-            mRoot.findViewById(R.id.meetune_player_info).setVisibility(land || mFocus ? View.GONE : View.VISIBLE);
+            mRoot.findViewById(R.id.meetune_player_info).setVisibility(land ? View.GONE : View.VISIBLE);
             mRoot.findViewById(R.id.meetune_player_format_space).setVisibility(land || mMode != NORMAL ? View.GONE : View.INVISIBLE);
             // smaller transport, so the column fits the short side
             sizeView(mRoot.findViewById(R.id.meetune_player_previous), Math.round((land ? 64 : 96) * dp));
@@ -1303,22 +1337,31 @@ public final class MeeTunePlayerSkin {
         mLyricsHeld = true;
         mLyricsHeldAt = android.os.SystemClock.uptimeMillis();
         mLyrics = null;
+        mLyricsSong = null;
+        updateProviderDots();
         mLyricsAsked = false;
-        mLyricsOffset = 0;
+        mLyricsOffset = loadSavedLyricsOffset(mRoot.getContext(), id);
+        updateOffsetUi();
         Lyrics kept = keptLyrics(mRoot.getContext(), video);
         if (kept != null) { // saved with the song's download: no internet needed
             mLyricsAsked = true;
-            mLyrics = kept;
+            mLyrics = kept.withHinglish();
             showLyrics();
             return;
         }
         showLyrics();
         Lyrics.fetch(id, video.getTitle() != null ? video.getTitle() : "",
-                video.getAuthor() != null ? video.getAuthor() : "", song -> {
+                video.getAuthor() != null ? video.getAuthor() : "", mControls.duration(), song -> {
                     if (!id.equals(mVideoId)) return; // an answer for the song before
                     mLyricsAsked = true;
-                    mLyrics = song != null ? song.lyrics(song.shown) : null;
-                    showLyrics();
+                    mLyricsSong = song;
+                    if (song != null) {
+                        selectLyricsProvider(song.shown);
+                    } else {
+                        mLyrics = null;
+                        updateProviderDots();
+                        showLyrics();
+                    }
                 });
     }
 
@@ -1382,8 +1425,88 @@ public final class MeeTunePlayerSkin {
         }
     }
 
+    private List<Integer> availableLyricsProviders() {
+        List<Integer> list = new java.util.ArrayList<>();
+        if (mLyricsSong == null) return list;
+        for (int i = 0; i < Lyrics.PROVIDERS.length; i++) {
+            if (mLyricsSong.lyrics(i) != null) list.add(i);
+        }
+        return list;
+    }
+
+    private void cycleLyricsProvider(int step) {
+        List<Integer> avail = availableLyricsProviders();
+        if (avail.size() <= 1 || mLyricsSong == null) return;
+        int curIdx = avail.indexOf(mLyricsSong.shown);
+        int nextIdx = (curIdx < 0 ? 0 : (curIdx + step + avail.size()) % avail.size());
+        selectLyricsProvider(avail.get(nextIdx));
+    }
+
+    private void selectLyricsProvider(int provider) {
+        if (mLyricsSong != null) {
+            mLyricsSong.show(provider);
+            Lyrics picked = mLyricsSong.lyrics(provider);
+            mLyrics = picked != null ? picked.withHinglish() : null;
+        }
+        updateProviderDots();
+        showLyrics();
+        mLyricLines.setAlpha(0f);
+        mLyricLines.animate().alpha(1f).setDuration(180).start();
+    }
+
+    private void updateProviderDots() {
+        if (mLyricsDots == null) return;
+        mLyricsDots.removeAllViews();
+        List<Integer> avail = availableLyricsProviders();
+        if (avail.isEmpty()) {
+            mLyricsDots.setVisibility(View.GONE);
+            return;
+        }
+        mLyricsDots.setVisibility(View.VISIBLE);
+        float d = mLyricsDots.getResources().getDisplayMetrics().density;
+        int size = Math.round(6 * d);
+        int gap = Math.round(6 * d);
+        for (int i = 0; i < avail.size(); i++) {
+            int providerIdx = avail.get(i);
+            View dot = new View(mLyricsDots.getContext());
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(size, size);
+            if (i < avail.size() - 1) lp.setMarginEnd(gap);
+            dot.setLayoutParams(lp);
+            dot.setBackgroundResource(R.drawable.bg_notification_unread_dot);
+            boolean active = mLyricsSong != null && providerIdx == mLyricsSong.shown;
+            dot.setBackgroundTintList(android.content.res.ColorStateList.valueOf(active ? 0xFFFFFFFF : 0x55FFFFFF));
+            dot.setOnClickListener(v -> selectLyricsProvider(providerIdx));
+            mLyricsDots.addView(dot);
+        }
+    }
+
+    private void adjustLyricsOffset(long deltaMs) {
+        mLyricsOffset += deltaMs;
+        updateOffsetUi();
+        if (mVideoId != null) {
+            mRoot.getContext().getSharedPreferences("meetune_lyrics_offsets", Context.MODE_PRIVATE)
+                    .edit().putLong(mVideoId, mLyricsOffset).apply();
+        }
+        followLyrics(mControls.position());
+    }
+
+    private static long loadSavedLyricsOffset(Context context, String videoId) {
+        return context.getSharedPreferences("meetune_lyrics_offsets", Context.MODE_PRIVATE)
+                .getLong(videoId, 0L);
+    }
+
+    private void updateOffsetUi() {
+        if (mLyricsOffsetPill == null || mLyricsOffsetValue == null) return;
+        boolean show = mLyrics != null && mLyrics.times != null;
+        mLyricsOffsetPill.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            mLyricsOffsetValue.setText(String.format(Locale.ROOT, "%+.1fs", mLyricsOffset / 1000.0));
+        }
+    }
+
     /** The lines into the lyrics page; the line over the bar shows only for timed lyrics. */
     private void showLyrics() {
+        updateOffsetUi();
         Context context = mRoot.getContext();
         float density = context.getResources().getDisplayMetrics().density;
         mLyricLines.removeAllViews();
@@ -1396,9 +1519,19 @@ public final class MeeTunePlayerSkin {
             text.setLineSpacing(0, 1.25f);
             mLyricLines.addView(text);
         } else {
-            for (String words : mLyrics.lines) {
+            for (int i = 0; i < mLyrics.lines.size(); i++) {
+                String words = mLyrics.lines.get(i);
                 TextView line = lyricLine(words, 30, 0x59FFFFFF);
-                line.setPadding(0, 0, 0, Math.round(20 * density));
+                line.setPadding(0, 0, Math.round(24 * density), Math.round(20 * density));
+                if (i < mLyrics.times.length) {
+                    long lineTimeMs = mLyrics.times[i];
+                    line.setClickable(true);
+                    line.setFocusable(true);
+                    line.setOnClickListener(v -> {
+                        Haptics.click(v);
+                        mControls.seek(Math.max(0L, lineTimeMs - mLyricsOffset));
+                    });
+                }
                 mLyricLines.addView(line);
             }
         }
@@ -1465,6 +1598,9 @@ public final class MeeTunePlayerSkin {
     /** Lights the sung line, keeps it a third of the way down, and puts it over the bar. */
     private boolean mLyricsHeld;
     private long mLyricsHeldAt;
+    private long mClockLastPos = -1;
+    @Nullable
+    private String mClockVideoId;
 
     private void followLyrics(long position) {
         if (!timed()) return;
@@ -1472,19 +1608,38 @@ public final class MeeTunePlayerSkin {
             if (position >= 1500 && android.os.SystemClock.uptimeMillis() - mLyricsHeldAt < 4000) return;
             mLyricsHeld = false;
         }
+        if (mVideoId == null || !mVideoId.equals(mClockVideoId)) {
+            mClockVideoId = mVideoId;
+            mClockLastPos = -1;
+        }
+        // Auris LyricClock rule: never jump backwards on minor ExoPlayer position jitter unless user seeks
+        if (mControls.playing() && mClockLastPos >= 0
+                && position < mClockLastPos && (mClockLastPos - position) < 600) {
+            position = mClockLastPos;
+        }
+        mClockLastPos = position;
         long[] times = mLyrics.times;
         long at = position + LEAD_MS + mLyricsOffset;
         int sung = -1;
         while (sung + 1 < times.length && times[sung + 1] <= at) sung++;
         if (sung == mSung) return;
         if (mSung >= 0 && mSung < mLyricLines.getChildCount()) {
-            ((TextView) mLyricLines.getChildAt(mSung)).setTextColor(0x59FFFFFF);
+            View prev = mLyricLines.getChildAt(mSung);
+            ((TextView) prev).setTextColor(0x59FFFFFF);
+            prev.animate().cancel();
+            prev.animate().scaleX(1f).scaleY(1f).alpha(0.55f).setDuration(280)
+                    .setInterpolator(com.newtube.mobile.ui.common.Motion.STANDARD).start();
         }
         mSung = sung;
         showLine(sung < 0 ? "" : mLyrics.lines.get(sung).replace("\u266A", "").trim());
         if (sung < 0 || sung >= mLyricLines.getChildCount()) return;
         View line = mLyricLines.getChildAt(sung);
         ((TextView) line).setTextColor(0xFFFFFFFF);
+        line.setPivotX(0f);
+        line.setPivotY(line.getHeight() * 0.5f);
+        line.animate().cancel();
+        line.animate().scaleX(1.06f).scaleY(1.06f).alpha(1f).setDuration(300)
+                .setInterpolator(com.newtube.mobile.ui.common.Motion.STANDARD).start();
         if ((mMode == LYRICS || mMode == FULL) && android.os.SystemClock.uptimeMillis() - mTouchedAt > HANDS_OFF_MS) {
             mLyricsScroll.post(() -> mLyricsScroll.smoothScrollTo(0,
                     Math.max(0, mLyricLines.getTop() + line.getTop() - ((LyricsScroll) mLyricsScroll).room() / 3)));
@@ -1565,6 +1720,15 @@ public final class MeeTunePlayerSkin {
             fade(mArt, !lyrics);
             fade(mPage, lyrics);
             mTitleRow.setVisibility(lyrics ? View.GONE : View.VISIBLE);
+            View dimPanel = mRoot.findViewById(R.id.meetune_player_dimension_panel);
+            if (dimPanel != null) dimPanel.setVisibility(lyrics ? View.GONE : View.VISIBLE);
+            if (lyrics) {
+                mRoot.findViewById(R.id.meetune_player_focus).animate().rotation(180f).setDuration(360)
+                        .setInterpolator(com.newtube.mobile.ui.common.Motion.STANDARD).start();
+            } else if (!mFocus) {
+                mRoot.findViewById(R.id.meetune_player_focus).animate().rotation(0f).setDuration(360)
+                        .setInterpolator(com.newtube.mobile.ui.common.Motion.STANDARD).start();
+            }
             mRoot.findViewById(R.id.meetune_player_format_space).setVisibility(lyrics || mLand ? View.GONE : View.INVISIBLE); // the title row's spacer
         }
         int pad = mLyricsButton.getPaddingLeft(); // setBackground swaps in the drawable's padding: keep the icon's 12dp
@@ -1905,7 +2069,9 @@ public final class MeeTunePlayerSkin {
                 new android.transition.AutoTransition().setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER)
                         .setDuration(360).setInterpolator(com.newtube.mobile.ui.common.Motion.STANDARD));
         mRoot.findViewById(R.id.meetune_player_volume_row).setVisibility(on ? View.GONE : View.VISIBLE);
-        mRoot.findViewById(R.id.meetune_player_info).setVisibility(on || mLand ? View.GONE : View.VISIBLE);
+        View dimPanel = mRoot.findViewById(R.id.meetune_player_dimension_panel);
+        if (dimPanel != null && !on) dimPanel.setVisibility(View.VISIBLE);
+        mRoot.findViewById(R.id.meetune_player_info).setVisibility(mLand ? View.GONE : View.VISIBLE);
         mRoot.findViewById(R.id.meetune_player_focus).animate().rotation(on ? 180f : 0f).setDuration(360)
                 .setInterpolator(com.newtube.mobile.ui.common.Motion.STANDARD).start();
         // On the lyrics page that is all: the column shrinks and the lines take its room (padPage).
@@ -2232,6 +2398,15 @@ public final class MeeTunePlayerSkin {
     /** The queue scrolled down: a swipe down scrolls it back, it doesn't minimize the player. */
     /** A swipe from (rawX, rawY) is the page's own: a game's board plays swipes, a scrolled queue scrolls back. */
     boolean holdsSwipeDown(float rawX, float rawY) {
+        View handle = mRoot.findViewById(R.id.meetune_player_handle);
+        if (handle != null && handle.getVisibility() == View.VISIBLE) {
+            int[] at = new int[2];
+            handle.getLocationOnScreen(at);
+            float pad = 48f * mRoot.getResources().getDisplayMetrics().density;
+            if (rawY > at[1] + handle.getHeight() + pad) {
+                return true;
+            }
+        }
         if (mMode == GAMES) {
             if (mGamesPage == null || !mGamesPage.hasGame()) return false;
             View field = mGamesPage.findViewById(R.id.game_field);
@@ -2436,6 +2611,7 @@ public final class MeeTunePlayerSkin {
         Video next = suggestions != null ? suggestions.getNext() : null;
         if (next == null || next.videoId == null) return;
         String art = MeeTune.art(next);
+        if (art == null) return;
         String id = next.videoId;
         int w = mArt.getWidth(), h = mArt.getHeight();
         if (w <= 0 || h <= 0) return;
@@ -2532,11 +2708,85 @@ public final class MeeTunePlayerSkin {
      */
     public static final class LyricsScroll extends ScrollView {
         private final Paint mMask = new Paint();
+        private final int mTouchSlop;
+        private final float mSwipeThreshold;
         private int mFoot = -1; // y in this view where the lines end; -1: the whole view
+        private float mDownX;
+        private float mDownY;
+        private boolean mSwipingHorizontally;
+        @Nullable private java.util.function.IntConsumer mOnHorizontalSwipe;
 
         public LyricsScroll(Context context, AttributeSet attrs) {
             super(context, attrs);
             mMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+            mTouchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
+            mSwipeThreshold = 48 * context.getResources().getDisplayMetrics().density;
+        }
+
+        void setOnHorizontalSwipe(@Nullable java.util.function.IntConsumer listener) {
+            mOnHorizontalSwipe = listener;
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+            if (mOnHorizontalSwipe != null) {
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        mDownX = ev.getX();
+                        mDownY = ev.getY();
+                        mSwipingHorizontally = false;
+                        break;
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        float dx = ev.getX() - mDownX;
+                        float dy = ev.getY() - mDownY;
+                        if (Math.abs(dx) > mTouchSlop && Math.abs(dx) > Math.abs(dy) * 1.25f) {
+                            mSwipingHorizontally = true;
+                            if (getParent() != null) {
+                                getParent().requestDisallowInterceptTouchEvent(true);
+                            }
+                            return true;
+                        }
+                        break;
+                    }
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        mSwipingHorizontally = false;
+                        break;
+                }
+            }
+            return super.onInterceptTouchEvent(ev);
+        }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent ev) {
+            if (mSwipingHorizontally && mOnHorizontalSwipe != null) {
+                View content = getChildCount() > 0 ? getChildAt(0) : null;
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        if (content != null) {
+                            content.setTranslationX((ev.getX() - mDownX) * 0.35f);
+                        }
+                        return true;
+                    case android.view.MotionEvent.ACTION_UP: {
+                        float dx = ev.getX() - mDownX;
+                        mSwipingHorizontally = false;
+                        if (content != null) {
+                            content.animate().translationX(0f).setDuration(160).start();
+                        }
+                        if (Math.abs(dx) >= mSwipeThreshold) {
+                            mOnHorizontalSwipe.accept(dx < 0 ? 1 : -1);
+                        }
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        mSwipingHorizontally = false;
+                        if (content != null) {
+                            content.animate().translationX(0f).setDuration(160).start();
+                        }
+                        return true;
+                }
+            }
+            return super.onTouchEvent(ev);
         }
 
         void setFoot(int foot) {
@@ -2833,9 +3083,40 @@ public final class MeeTunePlayerSkin {
         }
     }
 
+    private static void tintSliderLabelsWhite(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof TextView) {
+                TextView tv = (TextView) child;
+                if ((tv.getCurrentTextColor() & 0x00FFFFFF) == 0x000F0F0F || tv.getCurrentTextColor() == 0xFF1A1A1A) {
+                    tv.setTextColor(0xE6FFFFFF);
+                }
+            } else if (child instanceof ViewGroup) {
+                tintSliderLabelsWhite((ViewGroup) child);
+            }
+        }
+    }
+
+    private static android.graphics.drawable.GradientDrawable dimGlassBg(boolean selected, float d, float radiusDp) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(radiusDp * d);
+        if (selected) {
+            bg.setColor(0x2800D2FF);
+            bg.setStroke(Math.max(1, Math.round(1.2f * d)), 0xB300D2FF);
+        } else {
+            bg.setColor(0x17FFFFFF);
+            bg.setStroke(Math.max(1, Math.round(0.75f * d)), 0x29FFFFFF);
+        }
+        return bg;
+    }
+
     private void initDimensionControls() {
         View panel = mRoot.findViewById(R.id.meetune_player_dimension_panel);
         if (panel == null) return;
+        float d = mRoot.getResources().getDisplayMetrics().density;
+        int pad = Math.round(10 * d);
+        panel.setBackground(dimGlassBg(false, d, 18f));
+        panel.setPadding(pad, pad, pad, pad);
 
         TextView liveBadge = mRoot.findViewById(R.id.dimension_live_badge);
         View expandBtn = mRoot.findViewById(R.id.dimension_expand_btn);
@@ -2866,6 +3147,7 @@ public final class MeeTunePlayerSkin {
         Spatial8DEngine engine = Spatial8DEngine.instance();
 
         if (expandBtn != null && slidersContainer != null) {
+            expandBtn.setRotation(slidersContainer.getVisibility() == View.VISIBLE ? 0f : 180f);
             expandBtn.setOnClickListener(v -> {
                 boolean isVis = slidersContainer.getVisibility() == View.VISIBLE;
                 slidersContainer.setVisibility(isVis ? View.GONE : View.VISIBLE);
@@ -2873,53 +3155,67 @@ public final class MeeTunePlayerSkin {
             });
         }
 
+        if (expandBtn instanceof ImageView) {
+            ((ImageView) expandBtn).setImageTintList(android.content.res.ColorStateList.valueOf(0xCCFFFFFF));
+        }
+        if (reverbBtn != null) {
+            reverbBtn.setTextColor(0xE6FFFFFF);
+            reverbBtn.setBackground(dimGlassBg(false, d, 16f));
+        }
+        if (liveBadge != null) {
+            liveBadge.setBackground(dimGlassBg(false, d, 14f));
+        }
+        if (slidersContainer instanceof ViewGroup) {
+            tintSliderLabelsWhite((ViewGroup) slidersContainer);
+        }
+
         Runnable updateUi = () -> {
             Spatial8DEngine.AudioMode mode = engine.getMode();
             Spatial8DEngine.AudioPreset preset = engine.getPreset();
 
-            int textNormal = androidx.core.content.ContextCompat.getColor(mRoot.getContext(), R.color.mobile_color_on_surface);
+            int textNormal = 0xE6FFFFFF;
 
             if (preset8d != null) {
                 boolean sel = (preset == Spatial8DEngine.AudioPreset.NORMAL && mode != Spatial8DEngine.AudioMode.OFF);
                 preset8d.setTextColor(sel ? 0xFF00D2FF : textNormal);
-                preset8d.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+                preset8d.setBackground(dimGlassBg(sel, d, 16f));
             }
             if (presetSlow != null) {
                 boolean sel = (preset == Spatial8DEngine.AudioPreset.SLOWED_REVERB && mode != Spatial8DEngine.AudioMode.OFF);
                 presetSlow.setTextColor(sel ? 0xFFBA68C8 : textNormal);
-                presetSlow.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+                presetSlow.setBackground(dimGlassBg(sel, d, 16f));
             }
             if (presetNight != null) {
                 boolean sel = (preset == Spatial8DEngine.AudioPreset.NIGHTCORE && mode != Spatial8DEngine.AudioMode.OFF);
                 presetNight.setTextColor(sel ? 0xFFFF4081 : textNormal);
-                presetNight.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+                presetNight.setBackground(dimGlassBg(sel, d, 16f));
             }
 
             if (modeOff != null) {
                 boolean sel = (mode == Spatial8DEngine.AudioMode.OFF);
                 modeOff.setTextColor(sel ? 0xFFFF5252 : textNormal);
-                modeOff.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+                modeOff.setBackground(dimGlassBg(sel, d, 16f));
             }
             if (mode3d != null) {
                 boolean sel = (mode == Spatial8DEngine.AudioMode.MODE_3D);
                 mode3d.setTextColor(sel ? 0xFF00E5FF : textNormal);
-                mode3d.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+                mode3d.setBackground(dimGlassBg(sel, d, 16f));
             }
             if (mode8d != null) {
                 boolean sel = (mode == Spatial8DEngine.AudioMode.MODE_8D);
                 mode8d.setTextColor(sel ? 0xFF00E5FF : textNormal);
-                mode8d.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+                mode8d.setBackground(dimGlassBg(sel, d, 16f));
             }
             if (mode16d != null) {
                 boolean sel = (mode == Spatial8DEngine.AudioMode.MODE_16D);
                 mode16d.setTextColor(sel ? 0xFF00E5FF : textNormal);
-                mode16d.setBackgroundResource(sel ? R.drawable.bg_dimension_button_selected : R.drawable.bg_dimension_button);
+                mode16d.setBackground(dimGlassBg(sel, d, 16f));
             }
 
             if (liveBadge != null) {
                 if (mode == Spatial8DEngine.AudioMode.OFF) {
                     liveBadge.setText("OFF");
-                    liveBadge.setTextColor(0x80FFFFFF);
+                    liveBadge.setTextColor(0xB3FFFFFF);
                 } else if (preset == Spatial8DEngine.AudioPreset.SLOWED_REVERB) {
                     liveBadge.setText("SLOW+REVERB");
                     liveBadge.setTextColor(0xFFBA68C8);

@@ -120,7 +120,9 @@ public class MeeTuneActivity extends MobileActivity implements MiniPlayerBridge.
     protected void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_meetune);
-        com.newtube.mobile.ui.common.Motion.frostIn(findViewById(android.R.id.content)); // comes in out of MeeTube's blur
+        if (sStashedState == null) {
+            com.newtube.mobile.ui.common.Motion.frostIn(findViewById(android.R.id.content)); // comes in out of MeeTube's blur
+        }
         // The mini card reorders its last host through ViewManager; Back from here is MeeTube.
         ViewManager.instance(this).register(MeeTuneActivity.class, MeeTuneActivity.class,
                 com.newtube.mobile.ui.browse.MobileBrowseActivity.class);
@@ -345,11 +347,95 @@ public class MeeTuneActivity extends MobileActivity implements MiniPlayerBridge.
         View nav = findViewById(R.id.meetune_nav_glass);
         nav.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeMiniCard());
 
+        restoreStashedState();
         show(current(), false);
         MeeTune.sHistoryChanged = mHistoryChanged;
         MeeTune.sHomeMore = mHomeMore;
         MeeTuneLibrary.sChanged = mLibraryChanged;
         sOpen = new java.lang.ref.WeakReference<>(this);
+    }
+
+    private boolean mSkipNextRenderFrost;
+
+    private static final class StashedState {
+        final Page[] tabs;
+        final Deque<Page> stack;
+        final int tab;
+        final int homeChip;
+        final int filter;
+        @Nullable
+        final String account;
+        final String searchText;
+
+        StashedState(Page[] tabs, Deque<Page> stack, int tab, int homeChip, int filter,
+                @Nullable String account, String searchText) {
+            this.tabs = tabs;
+            this.stack = new ArrayDeque<>(stack);
+            this.tab = tab;
+            this.homeChip = homeChip;
+            this.filter = filter;
+            this.account = account;
+            this.searchText = searchText;
+        }
+    }
+
+    @Nullable
+    private static StashedState sStashedState;
+
+    public static void stashForReopen(android.app.Activity activity) {
+        if (activity instanceof MeeTuneActivity) {
+            ((MeeTuneActivity) activity).stashState();
+        }
+    }
+
+    public static void clearStashedState() {
+        sStashedState = null;
+    }
+
+    private void stashState() {
+        saveScroll();
+        String query = mSearchField != null ? mSearchField.getText().toString() : "";
+        sStashedState = new StashedState(mTabs, mStack, mTab, mHomeChip, mFilter, mAccount, query);
+    }
+
+    private void restoreStashedState() {
+        StashedState stashed = sStashedState;
+        sStashedState = null;
+        if (stashed == null) return;
+        System.arraycopy(stashed.tabs, 0, mTabs, 0, mTabs.length);
+        mStack.clear();
+        mStack.addAll(stashed.stack);
+        mTab = stashed.tab;
+        mHomeChip = stashed.homeChip;
+        mFilter = stashed.filter;
+        mAccount = stashed.account;
+        if (!stashed.searchText.isEmpty() && mSearchField != null) {
+            mSearchField.setText(stashed.searchText);
+        }
+        for (Page page : mTabs) {
+            rebindViewRows(page);
+        }
+        for (Page page : mStack) {
+            rebindViewRows(page);
+        }
+        mSkipNextRenderFrost = true;
+        mNavBar.select(mTab);
+    }
+
+    private void rebindViewRows(Page page) {
+        if (page.rows == null) return;
+        for (int i = 0; i < page.rows.size(); i++) {
+            if (page.rows.get(i).type == MeeTuneAdapter.VIEW) {
+                if (page.tab == HOME && i == 0 && !MeeTune.sHomeChips.isEmpty()) {
+                    page.rows.set(i, chipSpace());
+                } else if (page.tab == SEARCH && i == 0) {
+                    page.rows.set(i, MeeTuneAdapter.viewRow(filterRow()));
+                } else {
+                    page.rows = null;
+                    return;
+                }
+            }
+        }
     }
 
     /** MeeTune's screen while it is open, so Convert to video can close it (Back then lands in MeeTube). */
@@ -419,6 +505,23 @@ public class MeeTuneActivity extends MobileActivity implements MiniPlayerBridge.
         }
     }
 
+    void removeSongRow(String videoId) {
+        if (videoId == null) return;
+        Page page = current();
+        if (page != null && page.rows != null) {
+            for (int i = 0; i < page.rows.size(); i++) {
+                MeeTuneAdapter.Row r = page.rows.get(i);
+                if (r.type == MeeTuneAdapter.SONG && r.item != null && videoId.equals(r.item.videoId)) {
+                    page.rows.remove(i);
+                    break;
+                }
+            }
+        }
+        if (mAdapter != null && mAdapter.removeByVideoId(videoId) >= 0 && mAdapter.getItemCount() == 0 && page != null) {
+            load(page, true);
+        }
+    }
+
     void reloadCurrentPage() {
         Page page = current();
         if (page != null) load(page, true);
@@ -426,9 +529,11 @@ public class MeeTuneActivity extends MobileActivity implements MiniPlayerBridge.
 
     private static final int REQ_SD_DELETE = 9413;
     private String mPendingSdDeleteUri;
+    private String mPendingSdDeleteVideoId;
 
-    void requestSdDelete(String uri) {
+    void requestSdDelete(String uri, String videoId) {
         mPendingSdDeleteUri = uri;
+        mPendingSdDeleteVideoId = videoId;
         Intent intent = LocalMediaScanner.buildSdCardAccessIntent(this, uri);
         if (intent != null) {
             startActivityForResult(intent, REQ_SD_DELETE);
@@ -442,10 +547,12 @@ public class MeeTuneActivity extends MobileActivity implements MiniPlayerBridge.
             LocalMediaScanner.saveSdCardTreeUri(this, data);
             if (mPendingSdDeleteUri != null) {
                 String uri = mPendingSdDeleteUri;
+                String videoId = mPendingSdDeleteVideoId;
                 mPendingSdDeleteUri = null;
+                mPendingSdDeleteVideoId = null;
                 boolean ok = LocalMediaScanner.deleteLocalMedia(this, uri);
                 com.newtube.mobile.ui.common.MobileSnackbar.show(this, ok ? "Deleted from device" : "Could not delete file");
-                if (ok) reloadCurrentPage();
+                if (ok) removeSongRow(videoId);
             }
         }
     }
@@ -678,6 +785,15 @@ public class MeeTuneActivity extends MobileActivity implements MiniPlayerBridge.
             if (!landed[0] && !mSwipe.isRefreshing()) mProgress.setVisibility(View.VISIBLE);
             return;
         }
+        if (!pushed && tab == EXPLORE) {
+            boolean[] landed = {false};
+            MeeTune.explore(this, force, rows -> {
+                landed[0] = true;
+                done.done(rows, null);
+            });
+            if (!landed[0] && !mSwipe.isRefreshing()) mProgress.setVisibility(View.VISIBLE);
+            return;
+        }
         mProgress.setVisibility(View.VISIBLE);
         MeeTune.run(this, () -> {
             if (pushed && MeeTune.HISTORY.equals(page.browseId)) {
@@ -693,7 +809,7 @@ public class MeeTuneActivity extends MobileActivity implements MiniPlayerBridge.
             }
             if ((pushed && MeeTune.DOWNLOADS.equals(page.browseId)) || tab == DOWNLOADS) {
                 if (sDownloadsSubTab == 1) {
-                    List<MusicApi.Item> localAudios = LocalMediaScanner.scanAudio(this);
+                    List<MusicApi.Item> localAudios = LocalMediaScanner.scanAudio(this, force);
                     MusicApi.Shelf shelf = new MusicApi.Shelf();
                     shelf.title = null; // Do not render extra "Device Music" subheader
                     shelf.items.addAll(localAudios);
@@ -1031,7 +1147,11 @@ public class MeeTuneActivity extends MobileActivity implements MiniPlayerBridge.
     }
 
     private void render(Page page) {
-        com.newtube.mobile.ui.common.Motion.frostIn(mList); // pages come in out of blur, as MeeTube's
+        if (mSkipNextRenderFrost) {
+            mSkipNextRenderFrost = false;
+        } else {
+            com.newtube.mobile.ui.common.Motion.frostIn(mList); // pages come in out of blur, as MeeTube's
+        }
         for (MeeTuneAdapter.Row row : page.rows) { // the head's cover is the big one
             if (row.type == MeeTuneAdapter.HEADER && row.item.art != null && !row.item.art.equals(page.art)) {
                 page.art = row.item.art;
@@ -1657,24 +1777,26 @@ public class MeeTuneActivity extends MobileActivity implements MiniPlayerBridge.
         container.setPadding(Math.round(20 * dp), Math.round(10 * dp), Math.round(20 * dp), Math.round(4 * dp));
         container.addView(input);
 
-        new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Import Spotify Playlist")
-                .setMessage("Paste a Spotify playlist link or ID to import songs into MeeTune:")
-                .setView(container)
-                .setPositiveButton("Import", (d, w) -> {
-                    String text = input.getText() != null ? input.getText().toString().trim() : "";
-                    if (text.isEmpty()) return;
-                    com.newtube.mobile.ui.common.MobileSnackbar.show(this, "Importing Spotify playlist...", null, null);
-                    SpotifyImporter.importPlaylist(this, text, (browseId, count, error) -> {
-                        if (error != null) {
-                            com.newtube.mobile.ui.common.MobileSnackbar.show(this, error, null, null);
-                        } else if (browseId != null) {
-                            com.newtube.mobile.ui.common.MobileSnackbar.show(this, "Imported " + count + " songs!", null, null);
-                            openBrowse(browseId);
-                        }
-                    });
-                })
-                .setNegativeButton(android.R.string.cancel, null)
+        com.newtube.mobile.ui.common.Haptics.watch(
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.MobileAlertDialog)
+                        .setTitle("Import Spotify Playlist")
+                        .setMessage("Paste a Spotify playlist link or ID to import songs into MeeTune:")
+                        .setView(container)
+                        .setPositiveButton("Import", (d, w) -> {
+                            String text = input.getText() != null ? input.getText().toString().trim() : "";
+                            if (text.isEmpty()) return;
+                            com.newtube.mobile.ui.common.MobileSnackbar.show(this, "Importing Spotify playlist...", null, null);
+                            SpotifyImporter.importPlaylist(this, text, (browseId, count, error) -> {
+                                if (error != null) {
+                                    com.newtube.mobile.ui.common.MobileSnackbar.show(this, error, null, null);
+                                } else if (browseId != null) {
+                                    com.newtube.mobile.ui.common.MobileSnackbar.show(this, "Imported " + count + " songs!", null, null);
+                                    openBrowse(browseId);
+                                }
+                            });
+                        })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .create())
                 .show();
     }
 

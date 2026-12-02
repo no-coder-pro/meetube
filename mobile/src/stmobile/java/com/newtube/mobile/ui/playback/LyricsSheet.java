@@ -58,7 +58,8 @@ final class LyricsSheet {
     static BottomSheetDialog create(@NonNull Activity activity, @NonNull String videoId, String title, String channel,
                                     @Nullable View video, @NonNull LongSupplier position,
                                     @NonNull Consumer<BottomSheetDialog> showSheet,
-                                    @Nullable Predicate<Boolean> transcript) {
+                                    @Nullable Predicate<Boolean> transcript,
+                                    @Nullable java.util.function.LongConsumer onSeek) {
         BottomSheetDialog dialog = Haptics.watch(new BottomSheetDialog(activity));
         View content = LayoutInflater.from(activity).inflate(R.layout.sheet_mobile_lyrics, null);
         dialog.setContentView(content);
@@ -74,14 +75,15 @@ final class LyricsSheet {
         } else {
             dialog.setCanceledOnTouchOutside(false); // fullscreen: a tap on the video keeps them too
         }
-        bind(activity, content, dialog::dismiss, dialog::isShowing, videoId, title, channel, position, showSheet, transcript);
+        bind(activity, content, dialog::dismiss, dialog::isShowing, videoId, title, channel, position, showSheet, transcript, onSeek);
         return dialog;
     }
 
     // MEETUBE(lyrics-panel): fresh content resets the scroll and releases the previous follow loop.
     static Runnable bindPanel(@NonNull Activity activity, @NonNull CommentsPanelLayout panel, @NonNull String videoId,
                               String title, String channel, @NonNull LongSupplier position,
-                              @NonNull Consumer<BottomSheetDialog> showSheet, @Nullable Predicate<Boolean> transcript) {
+                              @NonNull Consumer<BottomSheetDialog> showSheet, @Nullable Predicate<Boolean> transcript,
+                              @Nullable java.util.function.LongConsumer onSeek) {
         ViewGroup sheet = (ViewGroup) panel.getSheet();
         View body = sheet.findViewById(R.id.lyrics_sheet_body);
         int index = sheet.indexOfChild(body);
@@ -89,12 +91,13 @@ final class LyricsSheet {
         sheet.removeView(body);
         View fresh = LayoutInflater.from(panel.getContext()).inflate(R.layout.mobile_lyrics_body, sheet, false);
         sheet.addView(fresh, index, params);
-        return bind(activity, panel, panel::close, panel::isOpen, videoId, title, channel, position, showSheet, transcript);
+        return bind(activity, panel, panel::close, panel::isOpen, videoId, title, channel, position, showSheet, transcript, onSeek);
     }
 
     private static Runnable bind(Activity activity, View content, Runnable dismiss, BooleanSupplier showing,
                                  String videoId, String title, String channel, LongSupplier position,
-                                 Consumer<BottomSheetDialog> showSheet, @Nullable Predicate<Boolean> transcript) {
+                                 Consumer<BottomSheetDialog> showSheet, @Nullable Predicate<Boolean> transcript,
+                                 @Nullable java.util.function.LongConsumer onSeek) {
         boolean[] bound = {true};
         BooleanSupplier active = () -> bound[0] && showing.getAsBoolean();
         Runnable[] stopFollowing = {null};
@@ -138,7 +141,7 @@ final class LyricsSheet {
                 if (stopFollowing[0] != null) {
                     stopFollowing[0].run();
                 }
-                stopFollowing[0] = show(content, song, position, active);
+                stopFollowing[0] = show(content, song, position, active, onSeek);
             };
             Runnable showTranscript = transcript == null ? null : () -> {
                 if (active.getAsBoolean() && transcript.test(false)) {
@@ -221,8 +224,10 @@ final class LyricsSheet {
     }
 
     /** The lyrics of the provider the song {@link Lyrics.Song#shown shows}, in place of any shown before. */
-    private static Runnable show(View content, Lyrics.Song song, LongSupplier position, BooleanSupplier showing) {
-        Lyrics lyrics = song.lyrics(song.shown); // never null: only a provider with lyrics is shown
+    private static Runnable show(View content, Lyrics.Song song, LongSupplier position, BooleanSupplier showing,
+                                 @Nullable java.util.function.LongConsumer onSeek) {
+        Lyrics raw = song.lyrics(song.shown);
+        Lyrics lyrics = raw != null ? raw.withHinglish() : null;
         String provider = Lyrics.PROVIDERS[song.shown];
         ((TextView) content.findViewById(R.id.lyrics_sheet_provider_name)).setText(provider);
         content.findViewById(R.id.lyrics_sheet_provider).setContentDescription(
@@ -244,10 +249,20 @@ final class LyricsSheet {
             lines.addView(text);
             return () -> {};
         }
-        for (String words : lyrics.lines) {
+        for (int i = 0; i < lyrics.lines.size(); i++) {
+            String words = lyrics.lines.get(i);
             TextView line = line(lines, words, 22, R.color.mobile_color_on_surface_secondary);
             line.setTypeface(com.newtube.mobile.ui.common.AppFont.bold(line.getContext()));
             line.setPadding(0, 0, 0, Math.round(14 * content.getResources().getDisplayMetrics().density));
+            if (onSeek != null && i < lyrics.times.length) {
+                long seekMs = Math.max(0L, lyrics.times[i]);
+                line.setClickable(true);
+                line.setFocusable(true);
+                line.setOnClickListener(v -> {
+                    Haptics.click(v);
+                    onSeek.accept(seekMs);
+                });
+            }
             lines.addView(line);
         }
         return follow(scroll, lines, lyrics.times, position, showing);

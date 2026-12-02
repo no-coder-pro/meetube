@@ -1991,6 +1991,11 @@ public final class CommentsPanel implements CommentsAdapter.Listener, CommentsPa
     private void onPostFailed(Throwable error, @Nullable CommentsAdapter.Entry parent, @Nullable String prefill,
                               int generation) {
         String reason = youTubeReason(error);
+        if (reason != null && reason.contains("Comment failed to post")
+                && com.liskovsoft.youtubeapi.web.WebSession.isSignedIn()) {
+            tryOfferChannelCreation(parent, prefill, generation);
+            return;
+        }
         CharSequence text = LoadFailure.classify(mActivity, error) == LoadFailure.NO_CONNECTION
                 ? mActivity.getString(R.string.mobile_empty_no_connection)
                 : reason != null ? mActivity.getString(R.string.mobile_comments_post_failed_reason, reason)
@@ -2000,6 +2005,168 @@ public final class CommentsPanel implements CommentsAdapter.Listener, CommentsPa
                 compose(parent, prefill); // the draft is still there
             }
         });
+    }
+
+    private void tryOfferChannelCreation(@Nullable CommentsAdapter.Entry parent, @Nullable String prefill, int generation) {
+        android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
+            ChannelCreateApi.Form form = null;
+            try {
+                form = ChannelCreateApi.fetchForm(mVideoId);
+            } catch (Exception ignored) {}
+            final ChannelCreateApi.Form result = form;
+            mActivity.runOnUiThread(() -> {
+                if (generation != mGeneration || mReleased || mActivity.isFinishing()) return;
+                if (result == null) {
+                    MobileSnackbar.show(mActivity,
+                            mActivity.getString(R.string.mobile_comments_post_failed_reason, "Comment failed to post."),
+                            mActivity.getString(R.string.mobile_comments_try_again),
+                            () -> { if (generation == mGeneration) compose(parent, prefill); });
+                    return;
+                }
+                showCreateChannelDialog(result, parent, prefill, generation);
+            });
+        });
+    }
+
+    private void showCreateChannelDialog(ChannelCreateApi.Form form, @Nullable CommentsAdapter.Entry parent,
+                                         @Nullable String prefill, int generation) {
+        float d = mActivity.getResources().getDisplayMetrics().density;
+        int p20 = Math.round(20 * d);
+        int p14 = Math.round(14 * d);
+        int p12 = Math.round(12 * d);
+        int p10 = Math.round(10 * d);
+        int p8 = Math.round(8 * d);
+
+        int onSurface = androidx.core.content.ContextCompat.getColor(mActivity, R.color.mobile_color_on_surface);
+        int onSurfaceSec = androidx.core.content.ContextCompat.getColor(mActivity, R.color.mobile_color_on_surface_secondary);
+        int glassFill = androidx.core.content.ContextCompat.getColor(mActivity, R.color.meetube_glass_fill);
+        int glassStroke = androidx.core.content.ContextCompat.getColor(mActivity, R.color.meetube_glass_stroke);
+
+        android.widget.LinearLayout card = new android.widget.LinearLayout(mActivity);
+        card.setOrientation(android.widget.LinearLayout.VERTICAL);
+        card.setPadding(p20, p20, p20, p20);
+
+        android.widget.TextView title = new android.widget.TextView(mActivity);
+        title.setText("Create channel");
+        title.setTextSize(19);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setTextColor(onSurface);
+        card.addView(title);
+
+        android.widget.TextView subtitle = new android.widget.TextView(mActivity);
+        subtitle.setText("Create a YouTube channel on this account to comment.");
+        subtitle.setTextSize(13.5f);
+        subtitle.setTextColor(onSurfaceSec);
+        android.widget.LinearLayout.LayoutParams subLp = new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = Math.round(6 * d);
+        subLp.bottomMargin = p14;
+        card.addView(subtitle, subLp);
+
+        android.graphics.drawable.GradientDrawable fieldBg1 = new android.graphics.drawable.GradientDrawable();
+        fieldBg1.setColor(glassFill);
+        fieldBg1.setCornerRadius(14 * d);
+        fieldBg1.setStroke(Math.max(1, Math.round(0.75f * d)), glassStroke);
+
+        android.widget.EditText nameInput = new android.widget.EditText(mActivity);
+        nameInput.setHint("Name");
+        nameInput.setText(form.name);
+        nameInput.setTextColor(onSurface);
+        nameInput.setHintTextColor(onSurfaceSec);
+        nameInput.setTextSize(15);
+        nameInput.setSingleLine(true);
+        nameInput.setBackground(fieldBg1);
+        nameInput.setPadding(p14, p12, p14, p12);
+        android.widget.LinearLayout.LayoutParams fieldLp1 = new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fieldLp1.bottomMargin = p10;
+        card.addView(nameInput, fieldLp1);
+
+        android.graphics.drawable.GradientDrawable fieldBg2 = new android.graphics.drawable.GradientDrawable();
+        fieldBg2.setColor(glassFill);
+        fieldBg2.setCornerRadius(14 * d);
+        fieldBg2.setStroke(Math.max(1, Math.round(0.75f * d)), glassStroke);
+
+        android.widget.EditText handleInput = new android.widget.EditText(mActivity);
+        handleInput.setHint("@handle");
+        handleInput.setText(form.handle.isEmpty() ? "" : "@" + form.handle);
+        handleInput.setTextColor(onSurface);
+        handleInput.setHintTextColor(onSurfaceSec);
+        handleInput.setTextSize(15);
+        handleInput.setSingleLine(true);
+        handleInput.setBackground(fieldBg2);
+        handleInput.setPadding(p14, p12, p14, p12);
+        card.addView(handleInput);
+
+        android.widget.LinearLayout actions = new android.widget.LinearLayout(mActivity);
+        actions.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        actions.setGravity(android.view.Gravity.END);
+        android.widget.LinearLayout.LayoutParams actionsLp = new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = p20;
+        card.addView(actions, actionsLp);
+
+        android.widget.TextView cancelBtn = new android.widget.TextView(mActivity);
+        cancelBtn.setText(android.R.string.cancel);
+        cancelBtn.setTextColor(onSurface);
+        cancelBtn.setTextSize(14);
+        cancelBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        cancelBtn.setBackgroundResource(R.drawable.bg_glass_pill);
+        cancelBtn.setPadding(p20, p10, p20, p10);
+        android.widget.LinearLayout.LayoutParams cancelLp = new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cancelLp.setMarginEnd(p8);
+        actions.addView(cancelBtn, cancelLp);
+
+        android.graphics.drawable.GradientDrawable createBg = new android.graphics.drawable.GradientDrawable();
+        createBg.setColor(0xFFE53935);
+        createBg.setCornerRadius(23 * d);
+
+        android.widget.TextView createBtn = new android.widget.TextView(mActivity);
+        createBtn.setText("Create channel");
+        createBtn.setTextColor(android.graphics.Color.WHITE);
+        createBtn.setTextSize(14);
+        createBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        createBtn.setBackground(createBg);
+        createBtn.setPadding(p20, p10, p20, p10);
+        actions.addView(createBtn);
+
+        android.app.Dialog dialog = new android.app.Dialog(mActivity);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dialog.setContentView(card);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            dialog.getWindow().setDimAmount(0.45f);
+            int width = Math.round(mActivity.getResources().getDisplayMetrics().widthPixels * 0.88f);
+            dialog.getWindow().setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        com.newtube.mobile.ui.common.SheetGlass.frost(card, mActivity.getWindow(), 24 * d);
+
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+        createBtn.setOnClickListener(v -> {
+            String name = nameInput.getText().toString();
+            String handle = handleInput.getText().toString();
+            createBtn.setEnabled(false);
+            createBtn.setAlpha(0.6f);
+            android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
+                boolean ok = false;
+                try {
+                    ok = ChannelCreateApi.createChannel(form.createToken, name, handle, mVideoId);
+                } catch (Exception ignored) {}
+                final boolean created = ok;
+                mActivity.runOnUiThread(() -> {
+                    if (mActivity.isFinishing()) return;
+                    if (dialog.isShowing()) dialog.dismiss();
+                    if (created) {
+                        MobileSnackbar.show(mActivity, "Channel created");
+                        if (generation == mGeneration) compose(parent, prefill);
+                    } else {
+                        MobileSnackbar.show(mActivity, "Could not create channel");
+                    }
+                });
+            });
+        });
+        dialog.show();
     }
 
     /** YouTube's own words for a refusal ("ErrorResponse: …"), never an exception's. */

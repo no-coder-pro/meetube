@@ -537,10 +537,10 @@
                         android:src="@drawable/ic_watch_download" />
 
                     <com.newtube.mobile.ui.playback.PlayerButton
-                        android:id="@+id/mobile_player_share"
+                        android:id="@+id/mobile_player_ask"
                         style="@style/MobilePlayerAction"
-                        android:contentDescription="@string/mobile_watch_share"
-                        android:src="@drawable/ic_watch_share" />
+                        android:contentDescription="Ask about this video"
+                        android:src="@drawable/ic_watch_ask" />
 
                 </LinearLayout>
 
@@ -1241,6 +1241,7 @@
         <include layout="@layout/mobile_lyrics_panel" />
         <include layout="@layout/mobile_transcript_panel" />
         <include layout="@layout/mobile_chapters_panel" />
+        <include layout="@layout/mobile_ask_panel" />
 
         </FrameLayout>
 

@@ -49,6 +49,7 @@ public final class BrandLabel {
                 .setNeutralButton(R.string.mobile_settings_brand_label_reset, (d, w) -> onSet.accept(""))
                 .create();
         dialog.setOnShowListener(d -> {
+            SheetGlass.frostAlert(dialog);
             input.requestFocus();
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);

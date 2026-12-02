@@ -29,7 +29,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
-                android:text="Dimension Spatial Audio"
+                android:text="Dimension Fx"
                 android:textColor="#00D2FF"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -48,12 +48,13 @@
 
             <ImageView
                 android:id="@+id/dimension_expand_btn"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:layout_marginStart="6dp"
                 android:padding="2dp"
+                android:rotation="180"
                 android:src="@drawable/ic_meetune_focus"
-                android:tint="@color/mobile_color_on_surface" />
+                app:tint="@color/mobile_color_on_surface" />
 
             <TextView
                 android:id="@+id/dimension_reset_btn"
@@ -181,7 +182,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:visibility="gone">
 
             <!-- Row 1: Track Speed & Voice Pitch -->
             <LinearLayout

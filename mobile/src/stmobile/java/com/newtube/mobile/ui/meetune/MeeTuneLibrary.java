@@ -430,16 +430,18 @@ public final class MeeTuneLibrary {
                 MeeTuneSpotify.Playlist p = lists.get(i);
                 names[i] = p.name + " (" + a.getResources().getQuantityString(R.plurals.meetune_playlist_count, p.count, p.count) + ")";
             }
-            new MaterialAlertDialogBuilder(a, R.style.MobileAlertDialog_GlassCheck)
-                    .setTitle(R.string.meetune_spotify_import)
-                    .setMultiChoiceItems(names, picked, (d, which, on) -> picked[which] = on)
-                    .setPositiveButton(R.string.meetune_import_action, (d, w) -> {
-                        List<MeeTuneSpotify.Playlist> chosen = new ArrayList<>();
-                        for (int i = 0; i < picked.length; i++) if (picked[i]) chosen.add(lists.get(i));
-                        if (chosen.isEmpty()) return;
-                        startSpotifyImport(a, chosen);
-                    })
-                    .setNegativeButton(android.R.string.cancel, null)
+            com.newtube.mobile.ui.common.Haptics.watch(
+                    new MaterialAlertDialogBuilder(a, R.style.MobileAlertDialog_GlassCheck)
+                            .setTitle(R.string.meetune_spotify_import)
+                            .setMultiChoiceItems(names, picked, (d, which, on) -> picked[which] = on)
+                            .setPositiveButton(R.string.meetune_import_action, (d, w) -> {
+                                List<MeeTuneSpotify.Playlist> chosen = new ArrayList<>();
+                                for (int i = 0; i < picked.length; i++) if (picked[i]) chosen.add(lists.get(i));
+                                if (chosen.isEmpty()) return;
+                                startSpotifyImport(a, chosen);
+                            })
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .create())
                     .show();
         });
     }
@@ -473,12 +475,13 @@ public final class MeeTuneLibrary {
         statsView.setText("Fetching tracks from Spotify...");
         box.addView(statsView);
 
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(a, R.style.MobileAlertDialog_GlassCheck)
-                .setTitle("Importing from Spotify")
-                .setView(box)
-                .setCancelable(false)
-                .setPositiveButton("Background", (dlg, which) -> {})
-                .create();
+        androidx.appcompat.app.AlertDialog dialog = com.newtube.mobile.ui.common.Haptics.watch(
+                new MaterialAlertDialogBuilder(a, R.style.MobileAlertDialog_GlassCheck)
+                        .setTitle("Importing from Spotify")
+                        .setView(box)
+                        .setCancelable(false)
+                        .setPositiveButton("Background", (dlg, which) -> {})
+                        .create());
         dialog.show();
 
         Context app = a.getApplicationContext();

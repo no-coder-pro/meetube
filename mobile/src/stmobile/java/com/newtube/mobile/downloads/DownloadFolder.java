@@ -86,10 +86,13 @@ public final class DownloadFolder {
                 activity.getString(R.string.mobile_download_folder_video) + ": " + label(activity, false),
                 activity.getString(R.string.mobile_download_folder_audio) + ": " + label(activity, true)
         };
-        return new MaterialAlertDialogBuilder(activity, R.style.MobileAlertDialog)
-                .setTitle(R.string.mobile_download_folder)
-                .setItems(items, (dialog, which) -> showOptions(activity, which == 1))
-                .show();
+        AlertDialog dialog = com.newtube.mobile.ui.common.Haptics.watch(
+                new MaterialAlertDialogBuilder(activity, R.style.MobileAlertDialog)
+                        .setTitle(R.string.mobile_download_folder)
+                        .setItems(items, (d, which) -> showOptions(activity, which == 1))
+                        .create());
+        dialog.show();
+        return dialog;
     }
 
     /** Keep the default or pick a folder for videos or music; returns the shown dialog. */
@@ -98,19 +101,22 @@ public final class DownloadFolder {
                 activity.getString(R.string.mobile_download_folder_choose),
                 activity.getString(R.string.mobile_download_folder_use_default)
         };
-        return new MaterialAlertDialogBuilder(activity, R.style.MobileAlertDialog)
-                .setTitle(activity.getString(R.string.mobile_download_folder_title, label(activity, audio)))
-                .setItems(items, (dialog, which) -> {
-                    if (which == 0) {
-                        activity.startActivity(new Intent(activity, DownloadFolderActivity.class)
-                                .putExtra(EXTRA_AUDIO, audio));
-                    } else {
-                        set(activity, audio, null);
-                        MobileSnackbar.show(activity, activity.getString(R.string.mobile_download_folder_set,
-                                label(activity, audio)));
-                    }
-                })
-                .show();
+        AlertDialog dialog = com.newtube.mobile.ui.common.Haptics.watch(
+                new MaterialAlertDialogBuilder(activity, R.style.MobileAlertDialog)
+                        .setTitle(activity.getString(R.string.mobile_download_folder_title, label(activity, audio)))
+                        .setItems(items, (d, which) -> {
+                            if (which == 0) {
+                                activity.startActivity(new Intent(activity, DownloadFolderActivity.class)
+                                        .putExtra(EXTRA_AUDIO, audio));
+                            } else {
+                                set(activity, audio, null);
+                                MobileSnackbar.show(activity, activity.getString(R.string.mobile_download_folder_set,
+                                        label(activity, audio)));
+                            }
+                        })
+                        .create());
+        dialog.show();
+        return dialog;
     }
 
     private static SharedPreferences prefs(Context context) {

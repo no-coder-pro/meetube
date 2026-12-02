@@ -29,12 +29,7 @@ public final class DimensionSpatialSheet {
 
         dialog.setOnShowListener(d -> {
             BottomSheetDialog bsd = (BottomSheetDialog) d;
-            View bottomSheet = bsd.findViewById(com.google.android.material.R.id.design_bottom_sheet);
-            if (bottomSheet != null) {
-                bottomSheet.setBackgroundResource(R.drawable.bg_dimension_sheet);
-                androidx.core.view.ViewCompat.setBackgroundTintList(bottomSheet,
-                        android.content.res.ColorStateList.valueOf(ContextCompat.getColor(context, R.color.mobile_color_surface)));
-            }
+            com.newtube.mobile.ui.common.SheetGlass.frost(bsd, true);
         });
 
         // Hide inner header row inside sheet to avoid duplicate title & buttons

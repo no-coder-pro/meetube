@@ -160,7 +160,7 @@ public final class MeeTuneSongMenu {
                 com.newtube.mobile.downloads.DownloadMenu.delete(a, saved);
                 com.newtube.mobile.ui.playback.MeeTunePlayerSkin.forgetLyrics(a, saved.videoId);
                 MobileSnackbar.show(a, R.string.meetune_download_deleted);
-                if (a instanceof MeeTuneActivity) ((MeeTuneActivity) a).downloadsChanged();
+                if (a instanceof MeeTuneActivity) ((MeeTuneActivity) a).removeSongRow(saved.videoId);
             });
         } else if (item.videoId != null && item.videoId.startsWith("local_")) {
             row(content, R.drawable.ic_meetune_delete, "Delete from device", null, () -> {
@@ -168,11 +168,11 @@ public final class MeeTuneSongMenu {
                 String uri = LocalMediaScanner.getLocalAudioPath(item.videoId);
                 boolean ok = LocalMediaScanner.deleteLocalMedia(a, uri);
                 if (!ok && a instanceof MeeTuneActivity && LocalMediaScanner.needsSdCardAccess(a, uri)) {
-                    ((MeeTuneActivity) a).requestSdDelete(uri);
+                    ((MeeTuneActivity) a).requestSdDelete(uri, item.videoId);
                     return;
                 }
                 MobileSnackbar.show(a, ok ? "Deleted from device" : "Could not delete file");
-                if (ok && a instanceof MeeTuneActivity) ((MeeTuneActivity) a).reloadCurrentPage();
+                if (ok && a instanceof MeeTuneActivity) ((MeeTuneActivity) a).removeSongRow(item.videoId);
             });
         } else row(content, R.drawable.ic_meetune_download, a.getString(R.string.meetune_download), null, () -> {
             popup.dismiss();

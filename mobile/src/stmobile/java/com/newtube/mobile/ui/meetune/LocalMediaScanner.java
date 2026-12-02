@@ -122,6 +122,7 @@ public final class LocalMediaScanner {
 
                     Uri thumbUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id);
                     video.cardImageUrl = thumbUri.toString();
+                    applyDownloadMetadata(context, video, uriString, path);
 
                     list.add(video);
                 }
@@ -153,6 +154,7 @@ public final class LocalMediaScanner {
             video.setDurationMs(dur);
             video.badge = formatDuration(dur);
             video.cardImageUrl = Uri.fromFile(f).toString();
+            applyDownloadMetadata(context, video, uriString, abs);
 
             list.add(video);
         }
@@ -160,9 +162,24 @@ public final class LocalMediaScanner {
         return list;
     }
 
+    private static volatile List<MusicApi.Item> sCachedAudio;
+
+    public static void invalidateAudioCache() {
+        sCachedAudio = null;
+    }
+
     public static List<MusicApi.Item> scanAudio(Context context) {
+        return scanAudio(context, false);
+    }
+
+    public static List<MusicApi.Item> scanAudio(Context context, boolean force) {
+        List<MusicApi.Item> cached = sCachedAudio;
+        if (!force && cached != null) {
+            return new ArrayList<>(cached);
+        }
         List<MusicApi.Item> list = new ArrayList<>();
         Set<String> seenPaths = new HashSet<>();
+        java.util.Map<String, String> downloadThumbs = buildDownloadThumbMap(context);
 
         // 1. Scan MediaStore Audio (No IS_MUSIC filter so WhatsApp/recordings/downloads all show)
         String[] projection = {
@@ -226,10 +243,7 @@ public final class LocalMediaScanner {
                     item.album = album;
                     item.duration = formatDuration(durationMs);
 
-                    if (albumId >= 0) {
-                        Uri artUri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId);
-                        item.art = artUri.toString();
-                    }
+                    item.art = findDownloadThumb(downloadThumbs, uriString, path);
 
                     list.add(item);
                 }
@@ -257,10 +271,12 @@ public final class LocalMediaScanner {
             item.artist = f.getParentFile() != null ? f.getParentFile().getName() : null;
             item.subtitle = item.artist;
             item.duration = formatDuration(readDurationQuick(abs));
+            item.art = findDownloadThumb(downloadThumbs, uriString, abs);
 
             list.add(item);
         }
 
+        sCachedAudio = new ArrayList<>(list);
         return list;
     }
 
@@ -353,6 +369,7 @@ public final class LocalMediaScanner {
     }
 
     public static boolean deleteLocalMedia(Context context, String uriString) {
+        invalidateAudioCache();
         if (uriString == null || context == null) return false;
         try {
             Uri uri = Uri.parse(uriString);
@@ -504,5 +521,90 @@ public final class LocalMediaScanner {
             }
         } catch (Exception ignored) {}
         return false;
+    }
+
+    private static java.util.Map<String, String> buildDownloadThumbMap(Context context) {
+        java.util.Map<String, String> map = new java.util.HashMap<>();
+        try {
+            com.newtube.mobile.downloads.DownloadRegistry reg = com.newtube.mobile.downloads.DownloadRegistry.instance(context);
+            for (com.newtube.mobile.downloads.DownloadItem d : reg.items()) {
+                if (d == null || d.thumbPath == null || d.thumbPath.isEmpty()) continue;
+                File thumb = new File(d.thumbPath);
+                if (!thumb.exists()) continue;
+                String thumbUri = Uri.fromFile(thumb).toString();
+                if (d.outputUri != null && !d.outputUri.isEmpty()) {
+                    map.put(d.outputUri, thumbUri);
+                    String lastSeg = Uri.parse(d.outputUri).getLastPathSegment();
+                    if (lastSeg != null && !lastSeg.isEmpty()) {
+                        map.put(lastSeg.toLowerCase(Locale.US), thumbUri);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return map;
+    }
+
+    private static String findDownloadThumb(java.util.Map<String, String> map, String uriString, String absPath) {
+        if (map == null || map.isEmpty()) return null;
+        if (uriString != null) {
+            String thumb = map.get(uriString);
+            if (thumb != null) return thumb;
+        }
+        if (absPath != null) {
+            String name = new File(absPath).getName().toLowerCase(Locale.US);
+            return map.get(name);
+        }
+        return null;
+    }
+
+    private static void applyDownloadMetadata(Context context, Video video, String uriString, String absPath) {
+        try {
+            com.newtube.mobile.downloads.DownloadRegistry reg = com.newtube.mobile.downloads.DownloadRegistry.instance(context);
+            String fileName = absPath != null ? new File(absPath).getName().toLowerCase(Locale.US) : null;
+            for (com.newtube.mobile.downloads.DownloadItem d : reg.items()) {
+                if (d == null || d.outputUri == null) continue;
+                boolean match = d.outputUri.equals(uriString);
+                if (!match && fileName != null) {
+                    String seg = Uri.parse(d.outputUri).getLastPathSegment();
+                    match = seg != null && seg.toLowerCase(Locale.US).equals(fileName);
+                }
+                if (match) {
+                    if (d.title != null && !d.title.isEmpty()) video.title = d.title;
+                    if (d.author != null && !d.author.isEmpty()) {
+                        video.author = d.author;
+                        video.secondTitle = d.author;
+                    }
+                    if (d.thumbPath != null && !d.thumbPath.isEmpty()) {
+                        File thumb = new File(d.thumbPath);
+                        if (thumb.exists()) video.cardImageUrl = Uri.fromFile(thumb).toString();
+                    }
+                    break;
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public static String extractEmbeddedArt(Context context, String key, String absPath) {
+        if (absPath == null || key == null) return null;
+        File dir = new File(context.getCacheDir(), "local_art");
+        File out = new File(dir, key + ".jpg");
+        if (out.exists() && out.length() > 0) {
+            return Uri.fromFile(out).toString();
+        }
+        android.media.MediaMetadataRetriever mmr = new android.media.MediaMetadataRetriever();
+        try {
+            mmr.setDataSource(absPath);
+            byte[] pic = mmr.getEmbeddedPicture();
+            if (pic == null || pic.length == 0) return null;
+            if (!dir.exists()) dir.mkdirs();
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                fos.write(pic);
+            }
+            return Uri.fromFile(out).toString();
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            try { mmr.release(); } catch (Exception ignored) {}
+        }
     }
 }

@@ -148,6 +148,19 @@ final class MeeTuneAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
         notifyDataSetChanged();
     }
 
+    int removeByVideoId(String videoId) {
+        if (videoId == null) return -1;
+        for (int i = 0; i < mRows.size(); i++) {
+            Row r = mRows.get(i);
+            if (r.type == SONG && r.item != null && videoId.equals(r.item.videoId)) {
+                mRows.remove(i);
+                notifyItemRemoved(i);
+                return i;
+            }
+        }
+        return -1;
+    }
+
     /** Shelves to rows. {@code vertical}: songs list down the page (album, playlist, search). */
     static List<Row> rows(List<MusicApi.Shelf> shelves, boolean vertical, boolean bigFirst) {
         List<Row> rows = new ArrayList<>();
@@ -580,6 +593,18 @@ final class MeeTuneAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
                 layers.setLayerSize(1, side, side);
                 layers.setLayerGravity(1, android.view.Gravity.CENTER);
                 cover = layers;
+            } else if (item.art == null && item.videoId != null && item.videoId.startsWith("local_")) {
+                android.graphics.drawable.Drawable logo = androidx.core.content.ContextCompat.getDrawable(
+                        art.getContext(), R.drawable.ic_meetune);
+                if (logo != null) {
+                    android.graphics.drawable.LayerDrawable layers =
+                            new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
+                                    new android.graphics.drawable.ColorDrawable(0xFF1C1C22), logo});
+                    int side = dp(art.getContext(), 28);
+                    layers.setLayerSize(1, side, side);
+                    layers.setLayerGravity(1, android.view.Gravity.CENTER);
+                    cover = layers;
+                }
             }
             // Art comes at 544px for the big cards and the player; a song row's 48dp cover asked at its
             // own size is a tenth of the bytes, so lists and Quick picks fill in far sooner.
@@ -615,6 +640,26 @@ final class MeeTuneAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
                     })
                     .into(art);
             art.setForeground(MeeTunePlaying.on(art.getContext(), item.videoId)); // bars while it plays
+            if (item.art == null && item.videoId != null && item.videoId.startsWith("local_")) {
+                final String vid = item.videoId;
+                final android.graphics.drawable.Drawable fallbackCover = cover;
+                art.setTag(R.id.meetune_art, vid);
+                android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
+                    String path = LocalMediaScanner.getLocalAudioPath(vid);
+                    if (path != null && path.startsWith("file://")) path = android.net.Uri.parse(path).getPath();
+                    String extracted = LocalMediaScanner.extractEmbeddedArt(art.getContext(), vid, path);
+                    if (extracted != null) {
+                        item.art = extracted;
+                        art.post(() -> {
+                            if (vid.equals(art.getTag(R.id.meetune_art))) {
+                                Glide.with(art).load(extracted).placeholder(fallbackCover).into(art);
+                            }
+                        });
+                    }
+                });
+            } else {
+                art.setTag(R.id.meetune_art, null);
+            }
         }
         bindDownload(view, item);
     }

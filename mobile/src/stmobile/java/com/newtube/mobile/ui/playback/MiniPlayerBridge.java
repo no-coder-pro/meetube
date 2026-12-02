@@ -81,6 +81,7 @@ public final class MiniPlayerBridge {
     private static boolean sActive;
     private static Bitmap sHandoffStill;
     private static Bitmap sMiniEntryStill;
+    private static Bitmap sFallbackHostStill;
     private static Rect sMiniBounds;
 
     private MiniPlayerBridge() {
@@ -340,6 +341,56 @@ public final class MiniPlayerBridge {
      */
     public static void expand(Context context) {
         ViewManager.instance(context).startView(PlaybackView.class);
+        // Android 8 (API 26/27) WindowManager can leave the host's AppWindowToken above the
+        // translucent MobilePlaybackActivity after FLAG_ACTIVITY_REORDER_TO_FRONT, even though
+        // MobilePlaybackActivity resumed and deactivated this bridge. Uncover it if still focused.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P
+                && context instanceof android.app.Activity) {
+            android.app.Activity host = (android.app.Activity) context;
+            View decor = host.getWindow() != null ? host.getWindow().getDecorView() : null;
+            if (decor != null) {
+                decor.postDelayed(() -> {
+                    if (!isActive() && !host.isFinishing() && !host.isDestroyed() && host.hasWindowFocus()) {
+                        sFallbackHostStill = captureHostContentStill(host);
+                        com.newtube.mobile.ui.meetune.MeeTuneActivity.stashForReopen(host);
+                        if (host instanceof MiniHost) {
+                            unregisterMiniHost((MiniHost) host);
+                        }
+                        host.finish();
+                        host.overridePendingTransition(0, 0);
+                    }
+                }, 450);
+            }
+        }
+    }
+
+    @Nullable
+    static Bitmap getFallbackHostStill() {
+        return sFallbackHostStill;
+    }
+
+    static void clearFallbackHostStill() {
+        sFallbackHostStill = null;
+    }
+
+    @Nullable
+    private static Bitmap captureHostContentStill(android.app.Activity host) {
+        try {
+            View content = host.findViewById(android.R.id.content);
+            if (content == null || content.getWidth() <= 0 || content.getHeight() <= 0) {
+                return null;
+            }
+            float scale = 0.75f;
+            int w = Math.max(1, Math.round(content.getWidth() * scale));
+            int h = Math.max(1, Math.round(content.getHeight() * scale));
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(bmp);
+            canvas.scale(scale, scale);
+            content.draw(canvas);
+            return bmp;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     /** MEETUNE: the next song, from the music pill. No-op when no mini session is active. */

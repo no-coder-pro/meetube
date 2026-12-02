@@ -325,6 +325,7 @@ public class MobilePlaybackActivity extends MobileActivity
     private ImageView mWatchDislikeIcon;
     private TextView mWatchDislikeCount;
     private View mWatchShare;
+    private View mWatchAsk;
     /** MEETUBE(music): shown only once {@link MusicLink} says the video is in YouTube Music. */
     private View mWatchMusic;
     /** MEETUBE(lyrics): the open lyrics panel, closed when another video starts (its lines are the last song's). */
@@ -394,6 +395,7 @@ public class MobilePlaybackActivity extends MobileActivity
     private CommentsPanelLayout mLyricsPanel;
     private CommentsPanelLayout mTranscriptPanel;
     private CommentsPanelLayout mChaptersPanel; // MEETUBE(issue #238)
+    private CommentsPanelLayout mAskPanel;
     private CommentsPanelLayout[] mSidePanels = new CommentsPanelLayout[0];
     private final Map<CommentsPanelLayout, Runnable> mSidePanelBindings = new LinkedHashMap<>();
     private androidx.activity.OnBackPressedCallback mSidePanelBackCallback;
@@ -1100,6 +1102,10 @@ public class MobilePlaybackActivity extends MobileActivity
         mWatchRoot = findViewById(R.id.mobile_watch_root);
         mWatchRoot.addOnLayoutChangeListener(mWatchRootLayoutListener);
         mWatchScroll = findViewById(R.id.mobile_watch_scroll);
+        if (mWatchScroll != null) {
+            mWatchScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            mWatchScroll.setFocusableInTouchMode(true);
+        }
         mWatchFab = findViewById(R.id.mobile_watch_fullscreen_fab);
         if (mWatchFab != null) {
             // MEETUBE(fullscreen): an opaque outline makes the renderer skip the shadow's centre under
@@ -1142,6 +1148,10 @@ public class MobilePlaybackActivity extends MobileActivity
             mWatchDislikeCount.addTextChangedListener(countMirror);
         }
         mWatchShare = findViewById(R.id.mobile_watch_share);
+        mWatchAsk = findViewById(R.id.mobile_watch_ask);
+        if (mWatchAsk != null) {
+            mWatchAsk.setOnClickListener(v -> showAskSheet());
+        }
         mWatchMusic = findViewById(R.id.mobile_watch_music);
         mWatchMusic.setOnClickListener(v -> showLyricsSheet());
         mWatchSave = findViewById(R.id.mobile_watch_save);
@@ -1783,9 +1793,19 @@ public class MobilePlaybackActivity extends MobileActivity
         mPlayerDislike.setOnClickListener(v -> mWatchDislike.performClick());
         mPlayerDownload.setOnClickListener(v -> onDownloadTapped());
         mPlayerDownload.setOnLongClickListener(v -> onDownloadLongPressed());
-        View playerShare = findViewById(R.id.mobile_player_share);
-        playerShare.setOnClickListener(v -> shareCurrentVideo(false));
-        playerShare.setOnLongClickListener(v -> shareCurrentVideo(true));
+        View playerAsk = findViewById(R.id.mobile_player_ask);
+        if (playerAsk != null) {
+            playerAsk.setOnClickListener(v -> {
+                if (isLandscape()) {
+                    hideControls();
+                    setCommentsSide(true);
+                    OneShotPreDrawListener.add(mWatchRoot, this::openAskSidePanel);
+                } else {
+                    setPortraitFull(false);
+                    OneShotPreDrawListener.add(mWatchRoot, this::showAskSheet);
+                }
+            });
+        }
         mPlayerComments.setOnClickListener(v -> {
             if (isLandscape()) { // beside the video, YouTube's
                 hideControls();
@@ -2707,8 +2727,11 @@ public class MobilePlaybackActivity extends MobileActivity
                 mCommentsPanel.closeImmediately();
             }
             closeSidePanelsImmediately();
+            AskVideoSheet.dismissIfOpen(getSupportFragmentManager());
         }
         Utils.removeCallbacks(mPrefetchComments);
+        detachFallbackHostBackdrop();
+        MiniPlayerBridge.clearFallbackHostStill();
     }
 
     /**
@@ -2750,6 +2773,8 @@ public class MobilePlaybackActivity extends MobileActivity
 
     @Override
     protected void onDestroy() {
+        detachFallbackHostBackdrop();
+        MiniPlayerBridge.clearFallbackHostStill();
         mCrossfade.stop();
         if (mShorts != null) {
             mShorts.releasePeek();
@@ -2980,6 +3005,12 @@ public class MobilePlaybackActivity extends MobileActivity
         }
         int scrollY = mWatchScroll != null ? mWatchScroll.getScrollY() : 0;
         View fresh = getLayoutInflater().inflate(R.layout.activity_mobile_playback, new FrameLayout(this), false);
+        android.view.ViewStub freshDetails = fresh.findViewById(R.id.mobile_watch_details);
+        if (freshDetails != null) {
+            freshDetails.setLayoutResource(mWatchCompact
+                    ? R.layout.include_watch_details_compact : R.layout.include_watch_details_classic);
+            freshDetails.inflate();
+        }
         View freshArea = fresh.findViewById(R.id.mobile_watch_area);
         List<RecyclerView> lists = new ArrayList<>();
         int skipped = freshArea != null ? ThemeRefresh.copyColors(liveArea, freshArea, lists) : 1;
@@ -3237,6 +3268,10 @@ public class MobilePlaybackActivity extends MobileActivity
         mBackPreview = false;
         if (!moving) {
             beginMinimizeMorph();
+        }
+        if (MiniPlayerBridge.getMiniHost() == null && mFallbackHostBackdrop == null && mMeeTune != null && mMeeTune.isShown()) {
+            minimizeByDrag();
+            return;
         }
         float remaining = Math.max(0f, 1f - mMorphFraction);
         long durationMs = Math.max(120L, Math.round(BACK_MINIMIZE_MS * remaining));
@@ -4564,8 +4599,12 @@ public class MobilePlaybackActivity extends MobileActivity
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
 
         mIsInPip = isInPictureInPictureMode;
-        if (isInPictureInPictureMode && mMoreVideos != null) {
-            mMoreVideos.hide(); // the PiP window shows only the video
+        if (isInPictureInPictureMode) {
+            if (mMoreVideos != null) {
+                mMoreVideos.hide(); // the PiP window shows only the video
+            }
+            closeSidePanelsImmediately();
+            AskVideoSheet.dismissIfOpen(getSupportFragmentManager());
         }
         mPipStateStale = false;
         mPipLayoutHold = true; // entering, or on the way out until onResume
@@ -8776,6 +8815,8 @@ public class MobilePlaybackActivity extends MobileActivity
     private static final float SETTLE_LAND_STIFFNESS = 800f;
     private static final float SETTLE_LAND_DAMPING = 0.85f;
     private boolean mMorphOverOwnBackdrop;
+    @Nullable
+    private ImageView mFallbackHostBackdrop;
     /** NEWTUBE(motion): an open/expand morph is posted but has not placed its first frame yet. */
     private boolean mMorphStartPending;
     /** NEWTUBE(motion): see the mini expansion in onResume. */
@@ -9080,6 +9121,7 @@ public class MobilePlaybackActivity extends MobileActivity
         mMorphFraction = 0f;
         updateHdrOutput();
         mMorphOverOwnBackdrop = false;
+        detachFallbackHostBackdrop();
         if (mMeeTune != null && mMeeTune.isShown()) {
             mMeeTune.follow(0f);
             mVideoArea.setAlpha(1f);
@@ -9269,11 +9311,46 @@ public class MobilePlaybackActivity extends MobileActivity
     private void beginMinimizeMorph() {
         computeMorphTarget(); // anchor the corner path once per morph
         // NEWTUBE(no-host-minimize): nothing of ours beneath - see the field doc.
-        mMorphOverOwnBackdrop = MiniPlayerBridge.getMiniHost() == null;
+        Bitmap fallbackStill = (MiniPlayerBridge.getMiniHost() == null && mMeeTune != null && mMeeTune.isShown())
+                ? MiniPlayerBridge.getFallbackHostStill() : null;
+        if (fallbackStill != null) {
+            attachFallbackHostBackdrop(fallbackStill);
+            mMorphOverOwnBackdrop = false;
+        } else {
+            mMorphOverOwnBackdrop = MiniPlayerBridge.getMiniHost() == null;
+        }
         // A minimize means "dock it inside the app", never "PiP it". Disarm auto-enter for the whole
         // morph so an overlapping home gesture cannot pin the task (see the field doc).
         mDismissDragActive = true;
         updatePipActions();
+    }
+
+    private void attachFallbackHostBackdrop(Bitmap still) {
+        if (mFallbackHostBackdrop != null) {
+            mFallbackHostBackdrop.setImageBitmap(still);
+            return;
+        }
+        View content = findViewById(android.R.id.content);
+        if (!(content instanceof ViewGroup)) {
+            return;
+        }
+        ImageView view = new ImageView(this);
+        view.setScaleType(ImageView.ScaleType.FIT_XY);
+        view.setImageBitmap(still);
+        ((ViewGroup) content).addView(view, 0, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mFallbackHostBackdrop = view;
+    }
+
+    private void detachFallbackHostBackdrop() {
+        if (mFallbackHostBackdrop == null) {
+            return;
+        }
+        android.view.ViewParent parent = mFallbackHostBackdrop.getParent();
+        if (parent instanceof ViewGroup) {
+            ((ViewGroup) parent).removeView(mFallbackHostBackdrop);
+        }
+        mFallbackHostBackdrop = null;
     }
 
     private void onDismissDragReleased(float dy, float yVelocity) {
@@ -9315,6 +9392,10 @@ public class MobilePlaybackActivity extends MobileActivity
         // its mini card occupies the same rectangle, making the Activity switch a visual no-op.
         // If the finger already dragged to the endpoint, do not run a 150ms no-op animator after
         // release: that pause made the eventual surface handoff look like a refresh/stutter.
+        if (MiniPlayerBridge.getMiniHost() == null && mFallbackHostBackdrop == null && mMeeTune != null && mMeeTune.isShown()) {
+            minimizeByDrag();
+            return;
+        }
         float remaining = Math.max(0f, 1f - mMorphFraction);
         if (remaining < 0.001f) {
             applyMorph(1f);
@@ -9358,7 +9439,10 @@ public class MobilePlaybackActivity extends MobileActivity
         // last-resumed mini host is exactly the Activity visible through this translucent
         // window during the drag. Falling back to Home only when no host exists (deep link).
         MiniPlayerBridge.MiniHost host = MiniPlayerBridge.getMiniHost();
-        final Class<?> hostView = host != null ? host.getMiniHostViewClass() : BrowseView.class;
+        final boolean meetuneFallback = host == null && mMeeTune != null && mMeeTune.isShown();
+        final Class<?> hostView = host != null
+                ? host.getMiniHostViewClass()
+                : (meetuneFallback ? com.newtube.mobile.ui.meetune.MeeTuneActivity.class : BrowseView.class);
 
         Runnable showHost = () -> {
             // prepareMiniHostForHandoff may run this a frame or more later, so re-check: the same
@@ -9374,6 +9458,8 @@ public class MobilePlaybackActivity extends MobileActivity
             getViewManager().startView(hostView);
             if (host != null) {
                 overridePendingTransition(0, 0);
+            } else if (meetuneFallback) {
+                overridePendingTransition(R.anim.meetune_switch_enter, R.anim.mobile_stay);
             }
             // NEWTUBE(no-host-minimize): with no host Home is a NEW window over our dark backdrop,
             // not a reorder of one already visible - keep its quick fade-in instead of a cut.
@@ -9427,6 +9513,7 @@ public class MobilePlaybackActivity extends MobileActivity
             mLyricsSheet.dismiss();
             mLyricsSheet = null;
         }
+        AskVideoSheet.dismissIfOpen(getSupportFragmentManager());
 
         // Freeze the current frame over the morphing video box, then detach the TextureView so
         // the session texture is free for the Browse card the moment it resumes (a SurfaceTexture
@@ -12082,7 +12169,7 @@ public class MobilePlaybackActivity extends MobileActivity
                     metadata.getAuthor(), metadata.getAuthorImageUrl()); // MEETUBE(card avatars)
 
             // Counts: prefer the real values already synced onto the Video; fall back to metadata.
-            if (isCountUnset(mWatchLikeCount) && !TextUtils.isEmpty(metadata.getLikeCount())) {
+            if (isCountUnset(mWatchLikeCount) && !isHiddenCount(metadata.getLikeCount())) {
                 mLikeCountRaw = metadata.getLikeCount();
             }
             mLikeCountExact = metadata.getLikeCountNumber(); // counted with mLikedInRaw's like, as below
@@ -12177,9 +12264,15 @@ public class MobilePlaybackActivity extends MobileActivity
         pill.setVisibility(shown ? View.VISIBLE : View.GONE);
     }
 
+    private boolean isHiddenCount(@Nullable CharSequence text) {
+        if (TextUtils.isEmpty(text) || getString(R.string.mobile_watch_count_placeholder).contentEquals(text)) {
+            return true;
+        }
+        return "N/A".equalsIgnoreCase(text.toString().trim());
+    }
+
     private boolean isCountUnset(TextView view) {
-        CharSequence text = view.getText();
-        return TextUtils.isEmpty(text) || getString(R.string.mobile_watch_count_placeholder).contentEquals(text);
+        return isHiddenCount(view.getText());
     }
 
     /**
@@ -12248,7 +12341,8 @@ public class MobilePlaybackActivity extends MobileActivity
         mLyricsPanel = findViewById(R.id.mobile_lyrics_panel);
         mTranscriptPanel = findViewById(R.id.mobile_transcript_panel);
         mChaptersPanel = findViewById(R.id.mobile_chapters_panel);
-        mSidePanels = new CommentsPanelLayout[]{mDescriptionPanel, mLyricsPanel, mTranscriptPanel, mChaptersPanel};
+        mAskPanel = findViewById(R.id.mobile_ask_panel);
+        mSidePanels = new CommentsPanelLayout[]{mDescriptionPanel, mLyricsPanel, mTranscriptPanel, mChaptersPanel, mAskPanel};
         mSidePanelBackCallback = new androidx.activity.OnBackPressedCallback(false) {
             @Nullable private androidx.activity.BackEventCompat mLastBackEvent;
             @Nullable private CommentsPanelLayout mBackPanel;
@@ -12294,7 +12388,7 @@ public class MobilePlaybackActivity extends MobileActivity
         };
         getOnBackPressedDispatcher().addCallback(this, mSidePanelBackCallback);
         int[] titles = {R.string.mobile_watch_description, R.string.mobile_lyrics, R.string.mobile_transcript,
-                R.string.chapters};
+                R.string.chapters, R.string.app_name};
         for (int i = 0; i < mSidePanels.length; i++) {
             CommentsPanelLayout panel = mSidePanels[i];
             panel.setCallback(new CommentsPanelLayout.Callback() {
@@ -12323,9 +12417,12 @@ public class MobilePlaybackActivity extends MobileActivity
                             setPortraitFull(true);
                         }
                     }
+                    if (panel == mAskPanel && mCommentsSide && (mCommentsPanel == null || !mCommentsPanel.isOpen())) {
+                        setCommentsSide(false);
+                    }
                 }
             });
-            ViewCompat.setAccessibilityPaneTitle(panel.getSheet(), getString(titles[i]));
+            ViewCompat.setAccessibilityPaneTitle(panel.getSheet(), panel == mAskPanel ? "Ask about this video" : getString(titles[i]));
         }
     }
 
@@ -12570,9 +12667,15 @@ public class MobilePlaybackActivity extends MobileActivity
 
     /** YouTube's like count, moved by one when the thumb's state differs from the one it counted. */
     private void showLikeCount(boolean faded) {
-        if (mLikeCountRaw == null || mWatchLikeCount == null) {
+        if (mWatchLikeCount == null) {
             return;
         }
+        if (isHiddenCount(mLikeCountRaw)) {
+            mWatchLikeCount.setText(null);
+            mWatchLikeCount.setVisibility(View.GONE);
+            return;
+        }
+        mWatchLikeCount.setVisibility(View.VISIBLE);
         CharSequence text = mLikedInRaw == -1 ? mLikeCountRaw : RatingUndo.likeCount(mLikeCountRaw,
                 mLikedInRaw == 1, getButtonState(R.id.action_thumbs_up) == BUTTON_ON);
         if (faded) {
@@ -12804,21 +12907,12 @@ public class MobilePlaybackActivity extends MobileActivity
      */
     private boolean shareCurrentVideo(boolean atPosition) {
         Video video = getVideo();
-        if (video == null || TextUtils.isEmpty(video.videoId)) {
+        if (video == null || TextUtils.isEmpty(video.videoId) || isFinishing()) {
             return false;
         }
 
-        String url = "https://youtu.be/" + video.videoId;
-        long seconds = atPosition && mPlayer != null && !video.isLive ? mPlayer.getCurrentPosition() / 1000 : 0;
-        if (seconds > 0) {
-            url += "?t=" + seconds;
-            com.newtube.mobile.ui.common.MobileSnackbar.show(this, getString(R.string.mobile_watch_share_at, formatTime(seconds * 1000)));
-        }
-        Intent intent = new Intent(Intent.ACTION_SEND);
-        intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_SUBJECT, getString(R.string.mobile_watch_share_subject));
-        intent.putExtra(Intent.EXTRA_TEXT, url);
-        startActivity(Intent.createChooser(intent, getString(R.string.mobile_watch_share)));
+        long seconds = mPlayer != null && !video.isLive ? Math.max(0L, mPlayer.getCurrentPosition() / 1000L) : 0L;
+        ShareVideoSheet.show(getSupportFragmentManager(), video.videoId, seconds, atPosition, video.isLive);
         return true;
     }
 
@@ -12845,6 +12939,28 @@ public class MobilePlaybackActivity extends MobileActivity
         });
     }
 
+    private void openAskSidePanel() {
+        Video video = getVideo();
+        if (video == null || TextUtils.isEmpty(video.videoId) || isFinishing() || mAskPanel == null) {
+            return;
+        }
+        if (!prepareSidePanel(mAskPanel)) {
+            return;
+        }
+        long pos = mExoPlayerController != null ? mExoPlayerController.getPositionMs() : 0L;
+        mSidePanelBindings.put(mAskPanel, AskVideoSheet.bindPanel(this, mAskPanel, video.videoId, pos));
+        mAskPanel.open();
+    }
+
+    private void showAskSheet() {
+        Video video = getVideo();
+        if (video == null || TextUtils.isEmpty(video.videoId) || isFinishing()) {
+            return;
+        }
+        long pos = mExoPlayerController != null ? mExoPlayerController.getPositionMs() : 0L;
+        AskVideoSheet.show(getSupportFragmentManager(), video.videoId, pos);
+    }
+
     /** MEETUBE(lyrics): the Music pill opens the song's lyrics (LyricsSheet) under the video. */
     private void showLyricsSheet() {
         Video video = getVideo();
@@ -12859,7 +12975,8 @@ public class MobilePlaybackActivity extends MobileActivity
             mSidePanelBindings.put(mLyricsPanel, LyricsSheet.bindPanel(this, mLyricsPanel,
                     video.videoId, video.getTitle(), video.getAuthor(),
                     () -> mExoPlayerController != null ? mExoPlayerController.getPositionMs() : -1,
-                    this::showPlayerSheet, transcriptTrack() != null ? this::showTranscriptSheet : null));
+                    this::showPlayerSheet, transcriptTrack() != null ? this::showTranscriptSheet : null,
+                    posMs -> { if (mExoPlayerController != null) mExoPlayerController.setPositionMs(posMs); }));
             mLyricsPanel.open();
             return;
         }
@@ -12867,7 +12984,8 @@ public class MobilePlaybackActivity extends MobileActivity
                 isLandscape() ? null : mVideoArea,
                 () -> mExoPlayerController != null ? mExoPlayerController.getPositionMs() : -1,
                 this::showPlayerSheet,
-                transcriptTrack() != null ? this::showTranscriptSheet : null);
+                transcriptTrack() != null ? this::showTranscriptSheet : null,
+                posMs -> { if (mExoPlayerController != null) mExoPlayerController.setPositionMs(posMs); });
         showPlayerSheet(mLyricsSheet);
     }
 

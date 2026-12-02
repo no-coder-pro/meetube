@@ -22,11 +22,13 @@ public final class NavTabs {
     public static final int NONE = -1;
     public static final int FIRST = 0;
     public static final int SECOND = 1;
+    public static final int THIRD = 2;
     /** What a slot can hold, in the order Settings lists them. */
     public static final int[] CHOICES = {MediaGroup.TYPE_SHORTS, MediaGroup.TYPE_SUBSCRIPTIONS,
             VideoDownloads.SECTION_ID, MediaGroup.TYPE_HISTORY, MediaGroup.TYPE_TRENDING};
     private static final String PREFS = "meetube_nav_tabs";
-    private static final String[] KEYS = {"before_search", "after_search"}; // the names from when Search sat between
+    private static final String[] KEYS = {"before_search", "after_search", "third_tab"}; // the names from when Search sat between
+    private static final String KEY_THREE_TABS_MIGRATED = "three_tabs_v1";
     private static final String KEY_LABELS = "labels";
     private static final String KEY_HOME = "home";
     private static final String KEY_BRAND_NAME = "brand_name";
@@ -42,21 +44,36 @@ public final class NavTabs {
             String.valueOf(MediaGroup.TYPE_PLAYBACK_QUEUE), String.valueOf(MediaGroup.TYPE_NOTIFICATIONS),
             String.valueOf(MediaGroup.TYPE_BLOCKED_CHANNELS));
     /** The bar as it was before the tabs could be picked. */
-    private static final int[] DEFAULTS = {MediaGroup.TYPE_SHORTS, VideoDownloads.SECTION_ID};
+    private static final int[] DEFAULTS = {MediaGroup.TYPE_SHORTS, MediaGroup.TYPE_SUBSCRIPTIONS, VideoDownloads.SECTION_ID};
 
     private NavTabs() {
     }
 
     /** The section id in {@code slot}, or {@link #NONE}. */
     public static int get(Context context, int slot) {
-        return prefs(context).getInt(KEYS[slot], DEFAULTS[slot]);
+        SharedPreferences p = prefs(context);
+        if (!p.getBoolean(KEY_THREE_TABS_MIGRATED, false)) {
+            p.edit()
+                    .putInt(KEYS[FIRST], DEFAULTS[FIRST])
+                    .putInt(KEYS[SECOND], DEFAULTS[SECOND])
+                    .putInt(KEYS[THIRD], DEFAULTS[THIRD])
+                    .putBoolean(KEY_THREE_TABS_MIGRATED, true)
+                    .apply();
+            return DEFAULTS[slot];
+        }
+        return p.getInt(KEYS[slot], DEFAULTS[slot]);
     }
 
     public static void set(Context context, int slot, int sectionId) {
-        int other = 1 - slot;
-        SharedPreferences.Editor editor = prefs(context).edit().putInt(KEYS[slot], sectionId);
-        if (sectionId != NONE && get(context, other) == sectionId) {
-            editor.putInt(KEYS[other], get(context, slot));
+        SharedPreferences p = prefs(context);
+        int prev = get(context, slot);
+        SharedPreferences.Editor editor = p.edit().putInt(KEYS[slot], sectionId).putBoolean(KEY_THREE_TABS_MIGRATED, true);
+        if (sectionId != NONE) {
+            for (int s = 0; s < KEYS.length; s++) {
+                if (s != slot && get(context, s) == sectionId) {
+                    editor.putInt(KEYS[s], prev);
+                }
+            }
         }
         editor.apply();
     }
@@ -182,8 +199,18 @@ public final class NavTabs {
 
     /** The whole bar at once, as BarEditor's stack reads after a drag. */
     public static void setLayout(Context context, int first, int second, int searchPosition, boolean searchOnTop) {
-        prefs(context).edit().putInt(KEYS[FIRST], first).putInt(KEYS[SECOND], second)
-                .putInt(KEY_SEARCH_POSITION, searchPosition).putBoolean(KEY_SEARCH_ON_TOP, searchOnTop).apply();
+        setLayout(context, first, second, get(context, THIRD), searchPosition, searchOnTop);
+    }
+
+    public static void setLayout(Context context, int first, int second, int third, int searchPosition, boolean searchOnTop) {
+        prefs(context).edit()
+                .putInt(KEYS[FIRST], first)
+                .putInt(KEYS[SECOND], second)
+                .putInt(KEYS[THIRD], third)
+                .putBoolean(KEY_THREE_TABS_MIGRATED, true)
+                .putInt(KEY_SEARCH_POSITION, searchPosition)
+                .putBoolean(KEY_SEARCH_ON_TOP, searchOnTop)
+                .apply();
     }
 
     private static SharedPreferences prefs(Context context) {

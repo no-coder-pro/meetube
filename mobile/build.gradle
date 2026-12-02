@@ -171,15 +171,17 @@ android {
         buildConfigField "boolean", "BENCHMARK", "false"
         // NEWTUBE(fdroid): -Pfdroid turns the in-app updater off - F-Droid delivers the updates, and
         // its inclusion policy forbids self-updates that aren't an explicit opt-in.
-        buildConfigField "boolean", "IN_APP_UPDATES", project.hasProperty('fdroid') ? "false" : "true"
+        buildConfigField "boolean", "IN_APP_UPDATES", "false"
 
         // The content of Universal apk
-        ndk {
-            abiFilters 'armeabi-v7a', 'arm64-v8a'
-            // -PemulatorAbi adds native x86_64 libs so an x86_64 AVD runs Cronet/J2V8 natively
-            // instead of through ARM translation (which inflates JS-solve and CPU timings ~10x).
-            if (project.hasProperty('emulatorAbi')) {
-                abiFilters 'x86_64'
+        if (!project.hasProperty('only32bit')) {
+            ndk {
+                abiFilters 'armeabi-v7a', 'arm64-v8a'
+                // -PemulatorAbi adds native x86_64 libs so an x86_64 AVD runs Cronet/J2V8 natively
+                // instead of through ARM translation (which inflates JS-solve and CPU timings ~10x).
+                if (project.hasProperty('emulatorAbi')) {
+                    abiFilters 'x86_64'
+                }
             }
         }
     }
@@ -192,8 +194,13 @@ android {
             reset()
             // Note, Android could soon start warning users when they run 32-bit apps
             //include 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a' //select ABIs to build APKs for
-            include 'armeabi-v7a', 'arm64-v8a', 'x86' // v7a main build, x86 for WSL, v8a for Pixel Tablet (no 32 bit support)
-            universalApk = true //generate an additional APK that contains all the ABIs
+            if (project.hasProperty('only32bit')) {
+                include 'armeabi-v7a'
+                universalApk = false
+            } else {
+                include 'armeabi-v7a', 'arm64-v8a', 'x86' // v7a main build, x86 for WSL, v8a for Pixel Tablet (no 32 bit support)
+                universalApk = true //generate an additional APK that contains all the ABIs
+            }
         }
     }
 
@@ -324,8 +331,8 @@ android {
             // 1.0.0 -> 10000, 1.0.1 -> 10001, 1.1.0 -> 10100, 2.0.0 -> 20000.
             // MEETUBE: every release has a code name after its number (Settings > About, App info);
             // APK files and the update manifest use the number alone.
-            versionCode 30608
-            versionName "3.6.5 Swag"
+            versionCode 30609
+            versionName "3.6.6"
         }
     }
 }
@@ -396,6 +403,7 @@ dependencies {
     // Touch UI (stmobile flavor): spring physics for the magnetic drags (ui/common/MagneticDrag).
     // Material already brings this exact version in; named here because we call it directly.
     implementation 'androidx.dynamicanimation:dynamicanimation:1.1.0'
+    stmobileImplementation 'com.github.QWEA0:liquidglass:v2.0.11'
 
     implementation 'com.github.bumptech.glide:glide:' + glideVersion
     implementation 'com.github.bumptech.glide:annotations:' + glideVersion

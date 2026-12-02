@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.newtube.mobile.ui.playback.CommentsPanelLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/mobile_ask_panel"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:visibility="invisible"
+    tools:visibility="visible">
+
+    <View
+        android:id="@+id/comments_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:background="@android:color/black" />
+
+    <LinearLayout
+        android:id="@+id/comments_sheet"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_page_sheet"
+        android:clickable="true"
+        android:focusable="false"
+        android:orientation="vertical">
+
+        <include layout="@layout/include_ask_video_content" />
+
+    </LinearLayout>
+
+</com.newtube.mobile.ui.playback.CommentsPanelLayout>

@@ -48,12 +48,7 @@ public final class ReverbPickerSheet {
 
         dialog.setOnShowListener(d -> {
             BottomSheetDialog bsd = (BottomSheetDialog) d;
-            View bottomSheet = bsd.findViewById(com.google.android.material.R.id.design_bottom_sheet);
-            if (bottomSheet != null) {
-                bottomSheet.setBackgroundResource(R.drawable.bg_dimension_sheet);
-                androidx.core.view.ViewCompat.setBackgroundTintList(bottomSheet,
-                        android.content.res.ColorStateList.valueOf(ContextCompat.getColor(context, R.color.mobile_color_surface)));
-            }
+            com.newtube.mobile.ui.common.SheetGlass.frost(bsd, true);
         });
 
         LinearLayout list = root.findViewById(R.id.reverb_options_list);
@@ -61,6 +56,8 @@ public final class ReverbPickerSheet {
         float dp = context.getResources().getDisplayMetrics().density;
         int colorOnSurface = ContextCompat.getColor(context, R.color.mobile_color_on_surface);
         int colorSecondary = ContextCompat.getColor(context, R.color.mobile_color_on_surface_secondary);
+        int glassFill = ContextCompat.getColor(context, R.color.meetube_glass_fill);
+        int glassStroke = ContextCompat.getColor(context, R.color.meetube_glass_stroke);
 
         for (ReverbItem item : PRESETS) {
             boolean isSelected = (item.preset == currentPreset);
@@ -68,13 +65,24 @@ public final class ReverbPickerSheet {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setPadding(Math.round(20 * dp), Math.round(14 * dp), Math.round(20 * dp), Math.round(14 * dp));
+            row.setPadding(Math.round(16 * dp), Math.round(12 * dp), Math.round(16 * dp), Math.round(12 * dp));
             row.setClickable(true);
             row.setFocusable(true);
 
-            android.util.TypedValue outValue = new android.util.TypedValue();
-            context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outValue, true);
-            row.setBackgroundResource(outValue.resourceId);
+            android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
+            cardBg.setCornerRadius(18 * dp);
+            if (isSelected) {
+                cardBg.setColor(0x2200D2FF);
+                cardBg.setStroke(Math.max(1, Math.round(1f * dp)), 0x8000D2FF);
+            } else {
+                cardBg.setColor(glassFill);
+                cardBg.setStroke(Math.max(1, Math.round(0.5f * dp)), glassStroke);
+            }
+            row.setBackground(cardBg);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = Math.round(8 * dp);
+            row.setLayoutParams(rowLp);
 
             // Emoji icon
             TextView emojiTv = new TextView(context);

@@ -104,12 +104,14 @@ public final class MeeTune {
 
     public static void open(Activity from) {
         setLastModeMeeTune(from, true);
+        MeeTuneActivity.clearStashedState();
         sHome = null; // a new Home each time MeeTune opens, never the last one again
         closeHomeHint(from); // switched once: the "tap the icon" hint has done its job
         prefetch(from); // Home loads while MeeTube blurs away
         pausePlaying(false); // a MeeTube video doesn't play on into MeeTune
         blurAway(from, () -> {
-            from.startActivity(new Intent(from, MeeTuneActivity.class));
+            from.startActivity(new Intent(from, MeeTuneActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP));
             from.overridePendingTransition(R.anim.meetune_switch_enter, R.anim.mobile_stay);
         });
     }
@@ -117,6 +119,7 @@ public final class MeeTune {
     /** MeeTune back to MeeTube, the same way round: MeeTune blurs away, MeeTube comes back into focus. */
     static void leave(Activity meetune) {
         setLastModeMeeTune(meetune, false);
+        MeeTuneActivity.clearStashedState();
         // a playing song plays on into MeeTube, in its pill there (MeeTubeSongPill, from MiniPlayerBridge.claim)
         closeMeeTubeHint(meetune); // switched back once: its hint has done its job
         blurAway(meetune, () -> {
@@ -124,7 +127,9 @@ public final class MeeTune {
             // MeeTune, and a bare finish() put the song's full player on screen over MeeTube.
             meetune.startActivity(new Intent(meetune, com.newtube.mobile.ui.browse.MobileBrowseActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-            meetune.finish();
+            if (!com.newtube.mobile.ui.playback.MiniPlayerBridge.isActive()) {
+                meetune.finish();
+            }
             meetune.overridePendingTransition(0, R.anim.mobile_fade_out);
         });
     }
@@ -303,9 +308,11 @@ public final class MeeTune {
         } else if (sHome != null && account.equals(sHomeAccount)) {
             then.accept(sHome);
             prefetch(owner); // nothing while it's fresh
+            prefetchExplore(owner);
             return;
         }
         prefetch(owner);
+        prefetchExplore(owner);
         sHomeWaiting.add(() -> {
             if (owner.isFinishing() || owner.isDestroyed()) return;
             if (sHome != null && !account.equals(sHomeAccount)) {
@@ -313,6 +320,50 @@ public final class MeeTune {
                 return;
             }
             then.accept(sHome);
+        });
+    }
+
+    private static volatile List<MeeTuneAdapter.Row> sExplore;
+    private static volatile String sExploreAccount;
+    private static volatile boolean sExploreLoading;
+    private static final List<Runnable> sExploreWaiting = new java.util.ArrayList<>();
+
+    static void prefetchExplore(Context context) {
+        String account = account(context);
+        if ((sExplore != null && account.equals(sExploreAccount)) || sExploreLoading) return;
+        sExploreLoading = true;
+        Context app = context.getApplicationContext();
+        WORKER.execute(() -> {
+            List<MeeTuneAdapter.Row> rows = null;
+            try {
+                rows = MeeTuneAdapter.rows(MusicApi.browse(app, "FEmusic_explore", null), false, false);
+            } catch (Exception ignored) {}
+            final List<MeeTuneAdapter.Row> result = rows;
+            MAIN.post(() -> {
+                sExploreLoading = false;
+                if (result != null) {
+                    sExplore = result;
+                    sExploreAccount = account;
+                }
+                List<Runnable> waiters = new java.util.ArrayList<>(sExploreWaiting);
+                sExploreWaiting.clear();
+                for (Runnable r : waiters) r.run();
+            });
+        });
+    }
+
+    static void explore(Activity owner, boolean force, java.util.function.Consumer<List<MeeTuneAdapter.Row>> then) {
+        String account = account(owner);
+        if (force) {
+            sExplore = null;
+        } else if (sExplore != null && account.equals(sExploreAccount)) {
+            then.accept(sExplore);
+            return;
+        }
+        prefetchExplore(owner);
+        sExploreWaiting.add(() -> {
+            if (owner.isFinishing() || owner.isDestroyed()) return;
+            then.accept(sExplore);
         });
     }
 

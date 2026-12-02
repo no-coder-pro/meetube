@@ -509,7 +509,21 @@ final class DownloadJob {
                 muxer.release();
                 muxer = null;
             }
+            if (mItem.isAudioOnly()) {
+                try {
+                    fetchThumbnail();
+                    File cover = mItem.thumbPath != null ? new File(mItem.thumbPath) : null;
+                    String comment = mItem.videoId != null ? "yt:" + mItem.videoId : null;
+                    if (target.file != null) {
+                        M4aTagWriter.write(target.file, mItem.title, mItem.author, "MeeTune", comment, cover);
+                    } else if (target.pfd != null) {
+                        M4aTagWriter.write(target.pfd, mItem.title, mItem.author, "MeeTune", comment, cover);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
             mStorage.commit(target);
+            com.newtube.mobile.ui.meetune.LocalMediaScanner.invalidateAudioCache();
             mItem.processingPercent = 100;
             mItem.durationMs = durationMs;
             mItem.outputUri = target.uri.toString();

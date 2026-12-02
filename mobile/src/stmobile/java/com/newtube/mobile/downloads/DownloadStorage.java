@@ -3,6 +3,7 @@ package com.newtube.mobile.downloads;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
 import android.media.MediaMuxer;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
@@ -20,6 +21,9 @@ import com.liskovsoft.sharedutils.helpers.FileHelpers;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Where finished downloads live, and how they are opened, shared and deleted.
@@ -102,8 +106,10 @@ final class DownloadStorage {
 
     private Target createInTree(Uri tree, String fileName, String mime) throws IOException {
         ContentResolver resolver = mContext.getContentResolver();
-        Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-        Uri doc = DocumentsContract.createDocument(resolver, dir, mime, fileName); // renames on a clash
+        String treeId = DocumentsContract.getTreeDocumentId(tree);
+        Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree, treeId);
+        String uniqueName = uniqueTreeFileName(resolver, tree, treeId, fileName);
+        Uri doc = DocumentsContract.createDocument(resolver, dir, mime, uniqueName);
         if (doc == null) {
             throw new IOException("folder refused the file");
         }
@@ -113,6 +119,37 @@ final class DownloadStorage {
             throw new IOException("folder file not writable");
         }
         return new Target(doc, null, pfd);
+    }
+
+    private static String uniqueTreeFileName(ContentResolver resolver, Uri tree, String treeId, String fileName) {
+        Set<String> existing = new HashSet<>();
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId);
+        try (Cursor c = resolver.query(children,
+                new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (c != null) {
+                int col = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                while (c.moveToNext()) {
+                    if (col >= 0) {
+                        String name = c.getString(col);
+                        if (name != null) existing.add(name.toLowerCase(Locale.US));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (!existing.contains(fileName.toLowerCase(Locale.US))) {
+            return fileName;
+        }
+        int dot = fileName.lastIndexOf('.');
+        String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+        String ext = dot > 0 ? fileName.substring(dot) : "";
+        for (int i = 1; i < 1000; i++) {
+            String candidate = base + " (" + i + ")" + ext;
+            if (!existing.contains(candidate.toLowerCase(Locale.US))) {
+                return candidate;
+            }
+        }
+        return base + " " + System.currentTimeMillis() + ext;
     }
 
     private boolean isDocument(Uri uri) {
@@ -141,9 +178,32 @@ final class DownloadStorage {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 mContext.getContentResolver().update(target.uri, values, null, null);
+            } else if (isDocument(target.uri)) {
+                String path = externalStoragePath(target.uri);
+                if (path != null) {
+                    MediaScannerConnection.scanFile(mContext, new String[]{path}, null, null);
+                }
             }
         } else if (target.file != null) {
             MediaScannerConnection.scanFile(mContext, new String[]{target.file.getAbsolutePath()}, null, null);
+        }
+    }
+
+    @Nullable
+    private String externalStoragePath(Uri docUri) {
+        if (!STORAGE_AUTHORITY.equals(docUri.getAuthority())) return null;
+        try {
+            String docId = DocumentsContract.getDocumentId(docUri);
+            int colon = docId.indexOf(':');
+            if (colon <= 0) return null;
+            String volume = docId.substring(0, colon);
+            String rel = docId.substring(colon + 1);
+            String root = "primary".equalsIgnoreCase(volume)
+                    ? Environment.getExternalStorageDirectory().getAbsolutePath()
+                    : "/storage/" + volume;
+            return rel.isEmpty() ? root : root + "/" + rel;
+        } catch (Exception ignored) {
+            return null;
         }
     }
 

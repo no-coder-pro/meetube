@@ -786,7 +786,10 @@ public class PlayerTimeBar extends View implements TimeBar {
                     return true;
                 }
                 if (mTouchPending) {
-                    endTouch(false); // a tap: seeks nothing, like YouTube's bar
+                    long target = positionAtTrackX(x);
+                    endTouch(false);
+                    beginScrub(target);
+                    stopScrubbing(false);
                     return true;
                 }
                 break;

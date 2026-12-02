@@ -271,12 +271,23 @@ public final class MobileSnackbar {
         View mini = activity.findViewById(R.id.mobile_mini_player);
         View nav = activity.findViewById(R.id.mobile_bottom_nav);
         View meeTuneNav = activity.findViewById(R.id.meetune_nav_glass);
+        boolean anchored = false;
         if (mini != null && mini.getVisibility() == View.VISIBLE) {
             snackbar.setAnchorView(mini);
+            anchored = true;
         } else if (nav != null && nav.getVisibility() == View.VISIBLE) {
             snackbar.setAnchorView(nav);
+            anchored = true;
         } else if (meeTuneNav != null && meeTuneNav.getVisibility() == View.VISIBLE) {
             snackbar.setAnchorView(meeTuneNav);
+            anchored = true;
+        }
+        if (!anchored && snackbar.getView().getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+            float density = activity.getResources().getDisplayMetrics().density;
+            android.view.ViewGroup.MarginLayoutParams mlp =
+                    (android.view.ViewGroup.MarginLayoutParams) snackbar.getView().getLayoutParams();
+            mlp.bottomMargin += Math.round(NO_NAV_OFFSET_DP * density);
+            snackbar.getView().setLayoutParams(mlp);
         }
         snackbar.show();
     }
@@ -320,6 +331,7 @@ public final class MobileSnackbar {
     }
 
     private static final int PILL_RADIUS_DP = 64;
+    private static final int NO_NAV_OFFSET_DP = 80;
     private static final float LANDSCAPE_WIDTH = 0.45f;
 
     private static final class Pending {

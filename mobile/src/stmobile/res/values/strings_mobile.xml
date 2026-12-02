@@ -808,7 +808,7 @@
     <string name="mobile_download_subtitles">Subtitles</string>
     <string name="mobile_download_subtitles_off">Off</string>
     <string name="mobile_download_subtitles_current">Chosen</string>
-    <string name="dimension_spatial_audio">Dimension Spatial Audio</string>
+    <string name="dimension_spatial_audio">Dimension Fx</string>
     <string name="dimension_tab_meetube">MeeTube</string>
     <string name="dimension_tab_device_video">Device Videos</string>
     <string name="dimension_tab_meetune">MeeTune</string>

@@ -281,6 +281,18 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/mobile_watch_ask"
+                    style="@style/MobileWatchIconPill">
+
+                    <ImageView
+                        android:layout_width="19dp"
+                        android:layout_height="19dp"
+                        android:contentDescription="Ask"
+                        android:src="@drawable/ic_watch_ask" />
+
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/mobile_watch_music"
                     style="@style/MobileWatchIconPill"
                     android:visibility="gone">

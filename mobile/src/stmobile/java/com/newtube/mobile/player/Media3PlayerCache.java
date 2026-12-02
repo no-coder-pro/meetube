@@ -42,7 +42,7 @@ public final class Media3PlayerCache {
      * single 1080p VOD span set can approach 256MB, so a just-watched HD video could be LRU-evicted
      * before a replay - defeating the stable-key replay win the cache exists for.
      */
-    private static final long MAX_CACHE_BYTES = 512L * 1024 * 1024; // 512 MB
+    private static final long MAX_CACHE_BYTES = 128L * 1024 * 1024; // 128 MB
 
     private static SimpleCache sCache;
 
