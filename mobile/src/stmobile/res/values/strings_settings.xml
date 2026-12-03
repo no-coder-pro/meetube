@@ -755,4 +755,27 @@
     <string name="discord_note">While something plays, your Discord status shows its title, the channel or artist and the time. It goes away when you pause.</string>
     <string name="discord_button_watch">Watch on YouTube</string>
     <string name="discord_button_listen">Listen on YouTube Music</string>
+
+    <!-- Player buttons editor -->
+    <string name="mobile_ask">Ask</string>
+    <string name="mobile_settings_buttons_always">This button always shows</string>
+    <string name="mobile_settings_buttons_glass_all_off">Remove every circle</string>
+    <string name="mobile_settings_buttons_glass_all_on">Add a circle to every button</string>
+    <string name="mobile_settings_buttons_hint_drag">Tap to hide or show. Hold and drag to move</string>
+    <string name="mobile_settings_buttons_hint_glass">Tap a button to add or remove its glass circle</string>
+    <string name="mobile_settings_buttons_hint_tap">Tap a button to hide or show it</string>
+    <string name="mobile_settings_buttons_mode_glass">Glass circle</string>
+    <string name="mobile_settings_buttons_mode_show">Show or hide</string>
+    <string name="mobile_settings_buttons_no_glass">This one has no glass circle</string>
+    <string name="mobile_settings_buttons_tab_full">Full screen</string>
+    <string name="mobile_settings_buttons_tab_shorts">Shorts</string>
+    <string name="mobile_settings_buttons_tab_video">Video</string>
+    <string name="mobile_settings_shorts_buttons_side">Shorts, beside the video (drag to reorder)</string>
+    <string name="mobile_settings_shorts_buttons_top">Shorts, top right (drag to reorder)</string>
+    <string name="mobile_settings_watch_buttons_order">Under the video (drag to reorder)</string>
+
+    <!-- YT Music icon & Home screen app name -->
+    <string name="mobile_app_icon_yt_music">YT Music</string>
+    <string name="mobile_settings_launcher_name">Home screen app name</string>
+    <string name="mobile_settings_launcher_name_summary">The name shown under the app icon on your phone\'s home screen</string>
 </resources>

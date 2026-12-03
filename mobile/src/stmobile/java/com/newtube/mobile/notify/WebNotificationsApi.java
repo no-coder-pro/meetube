@@ -58,10 +58,6 @@ public final class WebNotificationsApi {
         public boolean read;
         public final String sectionTitle;
 
-        private static final String READ_PREFS = "meetube_read_notifications";
-        private static final String KEY_READ_IDS = "read_ids";
-        private static final int MAX_READ_IDS = 300;
-
         NotificationItem(String id, String message, String timeText, String channelThumb,
                          String videoThumb, String videoId, String linkedCommentId,
                          boolean isCommentNotification, String browseId, String url,

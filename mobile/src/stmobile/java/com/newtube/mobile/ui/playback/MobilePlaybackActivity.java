@@ -1068,7 +1068,8 @@ public class MobilePlaybackActivity extends MobileActivity
                 com.newtube.mobile.ui.common.Glass.isPlayerFrost(this) ? findViewById(R.id.mobile_player_glass) : null;
         for (View control : new View[] {mBackButton, mAudioButton, mCastButton, mSubtitlesButton, mMoreButton,
                 mPrevButton, mNextButton, mFullscreenButton, mActionsToggle}) {
-            com.newtube.mobile.ui.common.GlassDrawable.applyButton(control, videoGlass, dp(4), true);
+            com.newtube.mobile.ui.common.GlassDrawable.applyButton(control, videoGlass, dp(4), true,
+                    !com.newtube.mobile.ui.common.Glass.buttonBubble(this, getResources().getResourceEntryName(control.getId())));
         }
         // MEETUBE(toasts): the player's own message pills (zoom, 2x, brightness/volume, chapter,
         // notices, skip) frosted like the app's message pill: the video under them, blurred, always -
@@ -1085,7 +1086,8 @@ public class MobilePlaybackActivity extends MobileActivity
         }
         View time = findViewById(R.id.mobile_player_time);
         for (View control : new View[] {mPlayPauseButton, mActionsRow, mPlayerLock, mPlayerUnlock}) {
-            com.newtube.mobile.ui.common.GlassDrawable.applyButton(control, videoGlass, 0, true);
+            com.newtube.mobile.ui.common.GlassDrawable.applyButton(control, videoGlass, 0, true,
+                    !com.newtube.mobile.ui.common.Glass.buttonBubble(this, getResources().getResourceEntryName(control.getId())));
         }
         // the time keeps its see-through pill in every style, Minimal too, and so do speed and quality
         for (View pill : new View[] {time, mSpeedPill, mQualityPill, mSpatialPill}) {
@@ -1154,6 +1156,7 @@ public class MobilePlaybackActivity extends MobileActivity
         }
         mWatchMusic = findViewById(R.id.mobile_watch_music);
         mWatchMusic.setOnClickListener(v -> showLyricsSheet());
+        WatchLook.arrangeWatchButtons(this);
         mWatchSave = findViewById(R.id.mobile_watch_save);
         mWatchSaveIcon = findViewById(R.id.mobile_watch_save_icon);
         mWatchSaveLabel = findViewById(R.id.mobile_watch_save_label);
@@ -2479,6 +2482,7 @@ public class MobilePlaybackActivity extends MobileActivity
     @Override
     protected void onResume() {
         super.onResume();
+        WatchLook.arrangeWatchButtons(this);
         if (mMeeTune != null) {
             mMeeTune.restore(); // MEETUNE: back from the mini card, the music look comes back
         }
@@ -4376,6 +4380,10 @@ public class MobilePlaybackActivity extends MobileActivity
                 new com.newtube.mobile.ui.meetune.MeeTuneSongMenu.Row(R.drawable.ic_player_volume_up,
                         R.string.meetune_volume, this::playerVolumeLabel, this::showVolumeSheet),
                 com.newtube.mobile.ui.meetune.MeeTuneSongMenu.karaoke(this),
+                new com.newtube.mobile.ui.meetune.MeeTuneSongMenu.Row(R.drawable.ic_meetune_sing,
+                        R.string.sing_title,
+                        () -> com.newtube.mobile.ui.meetune.MeeTuneSing.summary(this),
+                        () -> com.newtube.mobile.ui.meetune.SingSheet.show(this)),
                 new com.newtube.mobile.ui.meetune.MeeTuneSongMenu.Row(R.drawable.ic_meetune_video, R.string.meetune_canvas,
                         () -> com.newtube.mobile.ui.meetune.MeeTuneSongMenu.canvas(this, video, mMeeTune.canvasIsLoop(),
                                 () -> mMeeTune.reloadCanvas(video))),
@@ -9311,7 +9319,7 @@ public class MobilePlaybackActivity extends MobileActivity
     private void beginMinimizeMorph() {
         computeMorphTarget(); // anchor the corner path once per morph
         // NEWTUBE(no-host-minimize): nothing of ours beneath - see the field doc.
-        Bitmap fallbackStill = (MiniPlayerBridge.getMiniHost() == null && mMeeTune != null && mMeeTune.isShown())
+        Bitmap fallbackStill = MiniPlayerBridge.getMiniHost() == null
                 ? MiniPlayerBridge.getFallbackHostStill() : null;
         if (fallbackStill != null) {
             attachFallbackHostBackdrop(fallbackStill);
@@ -9439,10 +9447,14 @@ public class MobilePlaybackActivity extends MobileActivity
         // last-resumed mini host is exactly the Activity visible through this translucent
         // window during the drag. Falling back to Home only when no host exists (deep link).
         MiniPlayerBridge.MiniHost host = MiniPlayerBridge.getMiniHost();
-        final boolean meetuneFallback = host == null && mMeeTune != null && mMeeTune.isShown();
+        final Class<?> fallbackHostView = host == null ? MiniPlayerBridge.getFallbackHostViewClass() : null;
+        final boolean meetuneFallback = host == null && fallbackHostView == null
+                && mMeeTune != null && mMeeTune.isShown();
         final Class<?> hostView = host != null
                 ? host.getMiniHostViewClass()
-                : (meetuneFallback ? com.newtube.mobile.ui.meetune.MeeTuneActivity.class : BrowseView.class);
+                : (fallbackHostView != null
+                        ? fallbackHostView
+                        : (meetuneFallback ? com.newtube.mobile.ui.meetune.MeeTuneActivity.class : BrowseView.class));
 
         Runnable showHost = () -> {
             // prepareMiniHostForHandoff may run this a frame or more later, so re-check: the same

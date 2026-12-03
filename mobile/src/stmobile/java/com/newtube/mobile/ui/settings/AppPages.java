@@ -161,10 +161,22 @@ final class AppPages {
                 .option(context.getString(R.string.mobile_app_icon_starry_night), R.mipmap.app_icon_starry_night,
                         AppIcon.STARRY_NIGHT)
                 .option(context.getString(R.string.mobile_app_icon_gta_vi), R.mipmap.app_icon_gta_vi, AppIcon.VICE_CITY)
+                .option(context.getString(R.string.mobile_app_icon_yt_music), R.mipmap.app_icon_yt_music, AppIcon.YT_MUSIC)
                 .bind(() -> AppIcon.current(context), icon -> AppIcon.set(context, icon)),
                 88, 8,
                 Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON,
-                Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON));
+                Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON, Tiles.ICON));
+
+        // MEETUBE(app name): preset launcher label under the home screen icon.
+        rows.add(SettingsRow.<String>choice(context.getString(R.string.mobile_settings_launcher_name))
+                .option("MeeTube", AppIcon.LABEL_MEETUBE)
+                .option("MeeTune", AppIcon.LABEL_MEETUNE)
+                .option("YouTube", AppIcon.LABEL_YOUTUBE)
+                .option("Music", AppIcon.LABEL_MUSIC)
+                .option("YT Music", AppIcon.LABEL_YT_MUSIC)
+                .option("Premium", AppIcon.LABEL_PREMIUM)
+                .option("YT Pro", AppIcon.LABEL_YT_PRO)
+                .bind(() -> AppIcon.currentLabel(context), label -> AppIcon.setLabel(context, label)));
 
         // MEETUBE(loader): every spinner in the app, from this list; each tile spins its own.
         rows.add(Tiles.of(SettingsRow.<String>choice(context.getString(R.string.mobile_settings_loader))
@@ -328,22 +340,6 @@ final class AppPages {
                 .needsRestart(), 132, Tiles.WATCH_COMPACT, Tiles.WATCH_CLASSIC));
         rows.add(SettingsRow.page(context.getString(R.string.mobile_settings_player_buttons),
                 () -> context.getString(R.string.mobile_settings_player_buttons_summary), SettingsPages.PLAYER_BUTTONS));
-
-        // MEETUBE(glass, minimal buttons): the discs under the player's, Shorts' and the mini player's
-        // buttons - see-through (default), a frost of the video, or none.
-        rows.add(Tiles.of(SettingsRow.<Integer>choice(context.getString(R.string.mobile_settings_player_buttons_look))
-                .option(context.getString(R.string.mobile_settings_player_buttons_see_through),
-                        context.getString(R.string.mobile_settings_player_buttons_see_through_desc),
-                        com.newtube.mobile.ui.common.Glass.BUTTONS_SEE_THROUGH)
-                .option(context.getString(R.string.mobile_settings_player_buttons_frosted),
-                        context.getString(R.string.mobile_settings_player_buttons_frosted_desc),
-                        com.newtube.mobile.ui.common.Glass.BUTTONS_FROSTED)
-                .option(context.getString(R.string.mobile_settings_player_buttons_minimal),
-                        context.getString(R.string.mobile_settings_player_buttons_minimal_desc),
-                        com.newtube.mobile.ui.common.Glass.BUTTONS_MINIMAL)
-                .bind(() -> com.newtube.mobile.ui.common.Glass.playerButtons(context),
-                        style -> com.newtube.mobile.ui.common.Glass.setPlayerButtons(context, style))
-                .needsRestart(), 72, Tiles.BUTTONS_SEE_THROUGH, Tiles.FX_FROST, Tiles.BUTTONS_MINIMAL));
 
         // MEETUBE(issue #303): the landscape controls at the screen corners, over the black bars.
         rows.add(Tiles.toggle(SettingsRow.toggle(context.getString(R.string.mobile_settings_controls_corners),
@@ -546,43 +542,22 @@ final class AppPages {
     /** MEETUBE(watch-look): which buttons the player shows (PlayerButton hides the rest). */
     static SettingsPages.Page playerButtons(Context context) {
         List<SettingsRow> rows = new ArrayList<>();
+        rows.add(ButtonsPreview.row(context)); // the player, edited in place
+        // MEETUBE(glass, minimal buttons): the discs under the player's, Shorts' and the mini player's
+        // buttons - see-through (default) or a frost of the video; none is each page's Glass circles switch.
+        rows.add(Tiles.of(SettingsRow.<Integer>choice(context.getString(R.string.mobile_settings_player_buttons_look))
+                .option(context.getString(R.string.mobile_settings_player_buttons_see_through),
+                        context.getString(R.string.mobile_settings_player_buttons_see_through_desc),
+                        com.newtube.mobile.ui.common.Glass.BUTTONS_SEE_THROUGH)
+                .option(context.getString(R.string.mobile_settings_player_buttons_frosted),
+                        context.getString(R.string.mobile_settings_player_buttons_frosted_desc),
+                        com.newtube.mobile.ui.common.Glass.BUTTONS_FROSTED)
+                .bind(() -> com.newtube.mobile.ui.common.Glass.playerButtons(context),
+                        style -> com.newtube.mobile.ui.common.Glass.setPlayerButtons(context, style))
+                .needsRestart(), 72, Tiles.BUTTONS_SEE_THROUGH, Tiles.FX_FROST));
+        // the order lists (#393) sit in ButtonsPreview, under the picture of their own tab
         rows.add(SettingsRow.note(context.getString(R.string.mobile_settings_player_buttons_note)));
-
-        rows.add(SettingsRow.header(context.getString(R.string.mobile_settings_player_buttons_top)));
-        playerButton(context, rows, R.string.mobile_player_audio_only, "mobile_player_audio");
-        playerButton(context, rows, R.string.mobile_cast_button, "mobile_player_cast");
-        playerButton(context, rows, R.string.mobile_player_subtitles, "mobile_player_subtitles");
-
-        rows.add(SettingsRow.header(context.getString(R.string.mobile_settings_player_buttons_center)));
-        playerButton(context, rows, R.string.mobile_settings_player_prev_next, "mobile_player_previous", "mobile_player_next");
-
-        // The speed and quality pills outside fullscreen too; on by default.
-        rows.add(SettingsRow.header(context.getString(R.string.mobile_settings_player_buttons_inline)));
-        playerButton(context, rows, R.string.mobile_settings_player_inline_pills, "mobile_player_pills_inline");
-
-        rows.add(SettingsRow.header(context.getString(R.string.mobile_settings_player_buttons_fullscreen)));
-        playerButton(context, rows, R.string.mobile_watch_like, "mobile_player_like");
-        playerButton(context, rows, R.string.mobile_watch_dislike, "mobile_player_dislike");
-        playerButton(context, rows, R.string.mobile_comments_entry, "mobile_player_comments");
-        playerButton(context, rows, R.string.mobile_live_chat_entry, "mobile_player_chat");
-        playerButton(context, rows, R.string.dialog_download, "mobile_player_download");
-        playerButton(context, rows, R.string.mobile_watch_share, "mobile_player_share");
-        playerButton(context, rows, R.string.mobile_player_lock, "mobile_player_lock"); // issue #98
-        playerButton(context, rows, R.string.mobile_player_speed, "mobile_player_speed_pill"); // issue #271
-        playerButton(context, rows, R.string.mobile_player_quality, "mobile_player_quality_pill");
-
         return new SettingsPages.Page(context.getString(R.string.mobile_settings_player_buttons), rows);
-    }
-
-    /** One switch for one or more buttons that show and hide together. */
-    private static void playerButton(Context context, List<SettingsRow> rows, int titleRes, String... buttons) {
-        rows.add(SettingsRow.toggle(context.getString(titleRes), null,
-                () -> WatchLook.isShown(context, buttons[0]),
-                on -> {
-                    for (String button : buttons) {
-                        WatchLook.setShown(context, button, on);
-                    }
-                }));
     }
 
     /** The tab NewTube opens on: the enabled sections, then pinned channels and playlists. */

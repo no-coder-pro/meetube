@@ -82,6 +82,8 @@ public final class MiniPlayerBridge {
     private static Bitmap sHandoffStill;
     private static Bitmap sMiniEntryStill;
     private static Bitmap sFallbackHostStill;
+    @Nullable
+    private static Class<?> sFallbackHostViewClass;
     private static Rect sMiniBounds;
 
     private MiniPlayerBridge() {
@@ -94,6 +96,7 @@ public final class MiniPlayerBridge {
      */
     public static void registerMiniHost(MiniHost host) {
         sMiniHost = new WeakReference<>(host);
+        sFallbackHostViewClass = null;
     }
 
     public static void unregisterMiniHost(MiniHost host) {
@@ -353,7 +356,9 @@ public final class MiniPlayerBridge {
                     if (!isActive() && !host.isFinishing() && !host.isDestroyed() && host.hasWindowFocus()) {
                         sFallbackHostStill = captureHostContentStill(host);
                         com.newtube.mobile.ui.meetune.MeeTuneActivity.stashForReopen(host);
+                        com.newtube.mobile.ui.channel.MobileChannelActivity.stashForReopen(host);
                         if (host instanceof MiniHost) {
+                            sFallbackHostViewClass = ((MiniHost) host).getMiniHostViewClass();
                             unregisterMiniHost((MiniHost) host);
                         }
                         host.finish();
@@ -369,8 +374,14 @@ public final class MiniPlayerBridge {
         return sFallbackHostStill;
     }
 
+    @Nullable
+    static Class<?> getFallbackHostViewClass() {
+        return sFallbackHostViewClass;
+    }
+
     static void clearFallbackHostStill() {
         sFallbackHostStill = null;
+        sFallbackHostViewClass = null;
     }
 
     @Nullable

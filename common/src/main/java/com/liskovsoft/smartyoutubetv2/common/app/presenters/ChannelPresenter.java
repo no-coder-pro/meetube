@@ -246,7 +246,7 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
     }
 
     private void disposeActions() {
-        RxHelper.disposeActions(mUpdateAction, mScrollAction);
+        RxHelper.disposeActions(mUpdateAction, mScrollAction, mSearchAction, mSortAction);
         getServiceManager().disposeActions();
         mSortIdx = 0;
         mBrowseProcessor.dispose();

@@ -29,12 +29,10 @@ public final class DiscordPresence {
      */
     static final String MEETUBE_APP_ID = "1575206723822682123";
     static final String MEETUNE_APP_ID = "1575206880567890100";
-    private static final long DEBOUNCE_MS = 1000;
     private static final long IDLE_CLOSE_MS = 5 * 60_000;
     private static final String TAG = "DiscordPresence";
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final Runnable SEND = DiscordPresence::send;
     private static final Runnable IDLE_CLOSE = DiscordPresence::close;
     private static Context sContext;
     private static WeakReference<Media3PlayerController> sPlayer = new WeakReference<>(null);

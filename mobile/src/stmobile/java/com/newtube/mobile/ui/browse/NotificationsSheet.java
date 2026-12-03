@@ -367,6 +367,7 @@ public class NotificationsSheet extends BottomSheetDialogFragment {
         String token = mContinuation;
         if (TextUtils.isEmpty(token) || mLoadingMore) return;
         mLoadingMore = true;
+        if (mLoadDisposable != null) mLoadDisposable.dispose();
         mLoadDisposable = Single.fromCallable(() -> WebNotificationsApi.fetchInbox(token))
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
@@ -439,6 +440,7 @@ public class NotificationsSheet extends BottomSheetDialogFragment {
                 Glide.with(h.videoThumb).load(item.videoThumb)
                         .transform(new RoundedCorners(r)).into(h.videoThumb);
             } else {
+                Glide.with(h.videoThumb).clear(h.videoThumb);
                 h.videoThumb.setVisibility(View.GONE);
             }
 

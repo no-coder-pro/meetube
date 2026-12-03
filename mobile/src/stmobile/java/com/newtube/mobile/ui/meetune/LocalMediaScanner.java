@@ -375,7 +375,10 @@ public final class LocalMediaScanner {
             Uri uri = Uri.parse(uriString);
             if ("content".equals(uri.getScheme())) {
                 int count = context.getContentResolver().delete(uri, null, null);
-                if (count > 0) return true;
+                if (count > 0) {
+                    removeFromDownloadRegistry(context, uriString, null, null);
+                    return true;
+                }
             } else {
                 String path = "file".equals(uri.getScheme()) ? uri.getPath() : uriString;
                 if (path == null) return false;

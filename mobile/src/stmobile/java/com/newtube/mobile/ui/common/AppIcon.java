@@ -17,23 +17,10 @@ import androidx.annotation.DrawableRes;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
 /**
- * MEETUBE(app icon): the launcher icon picked in Settings > Customization. Each icon is an
- * {@code activity-alias} of SplashActivity (stmobile AndroidManifest, com.newtube.mobile.icon.*) and
- * exactly one is enabled. The in-app marks (Home's brand pill, the update sheet) follow the pick too;
- * the launch animation is the same for every icon (LaunchSplash). Only icons built into the APK can
- * be a launcher icon, so there is no upload-your-own (tried: it could only ever be a shortcut beside the real icon).
- *
- * <p>Disabling an alias makes Android close the task it started, and the system then refuses to
- * reopen the app from the background. So a pick is remembered here and applied either by the
- * Restart the pick offers ({@link #restart}: the app reopens through the new alias first, then the
- * old one is disabled) or once the app leaves the screen ({@link #applyPending}, from
- * onTrimMemory(UI_HIDDEN)).
+ * MEETUBE(app icon): the launcher icon & home screen label picked in Settings > Customization.
+ * Each (icon, label) pair is an {@code activity-alias} of SplashActivity and exactly one is enabled.
  */
 public final class AppIcon {
-    /**
-     * Alias names; the first is the default. The aliases keep their first names so a pick survives
-     * updates; Settings shows the icons' own names.
-     */
     public static final String DEFAULT = "Default";
     public static final String CLASSIC = "Classic";
     public static final String FANTASY = "Fantasy";
@@ -47,23 +34,34 @@ public final class AppIcon {
     public static final String PIXEL_PLAY = "PixelPlay";
     public static final String STARRY_NIGHT = "StarryNight";
     public static final String VICE_CITY = "ViceCity";
+    public static final String YT_MUSIC = "YtMusic";
     private static final String[] ICONS = {DEFAULT, CLASSIC, FANTASY, GLASS_HEART, RUBY, PLAY, PLAY_DARK, BLAZE,
-            RED_CRT, CHROME, PIXEL_PLAY, STARRY_NIGHT, VICE_CITY};
-    // Per icon, in ICONS' order: launcher icon, brand-pill mark.
+            RED_CRT, CHROME, PIXEL_PLAY, STARRY_NIGHT, VICE_CITY, YT_MUSIC};
+
+    public static final String LABEL_MEETUBE = "";
+    public static final String LABEL_MEETUNE = "_MeeTune";
+    public static final String LABEL_YOUTUBE = "_YouTube";
+    public static final String LABEL_MUSIC = "_Music";
+    public static final String LABEL_YT_MUSIC = "_YTMusic";
+    public static final String LABEL_PREMIUM = "_Premium";
+    public static final String LABEL_YT_PRO = "_YTPro";
+    private static final String[] LABELS = {LABEL_MEETUBE, LABEL_MEETUNE, LABEL_YOUTUBE, LABEL_MUSIC,
+            LABEL_YT_MUSIC, LABEL_PREMIUM, LABEL_YT_PRO};
+
     private static final int[] LAUNCHERS = {R.mipmap.app_icon, R.mipmap.app_icon_classic, R.mipmap.app_icon_fantasy,
             R.mipmap.app_icon_glass_heart, R.mipmap.app_icon_ruby, R.mipmap.app_icon_play,
             R.mipmap.app_icon_play_dark, R.mipmap.app_icon_blaze, R.mipmap.app_icon_red_crt,
             R.mipmap.app_icon_chrome, R.mipmap.app_icon_pixel_play, R.mipmap.app_icon_starry_night,
-            R.mipmap.app_icon_gta_vi};
+            R.mipmap.app_icon_gta_vi, R.mipmap.app_icon_yt_music};
     private static final int[] MARKS = {R.drawable.ic_meetube_mark_default, R.drawable.ic_meetube_mark_classic,
             R.drawable.ic_meetube_mark_art, R.drawable.ic_meetube_mark_glass_heart, R.drawable.ic_meetube_mark_ruby,
             R.drawable.ic_meetube_mark_play, R.drawable.ic_meetube_mark_play_dark, R.drawable.ic_meetube_mark_blaze,
             R.mipmap.app_icon_red_crt, R.mipmap.app_icon_chrome, R.mipmap.app_icon_pixel_play,
-            R.mipmap.app_icon_starry_night, R.mipmap.app_icon_gta_vi};
+            R.mipmap.app_icon_starry_night, R.mipmap.app_icon_gta_vi, R.mipmap.app_icon_yt_music};
     private static final String PREFIX = "com.newtube.mobile.icon.";
     private static final String PREFS = "meetube_app_icon";
     private static final String KEY_PENDING = "pending";
-    /** Long enough for the relaunch to replace the old task's root before its alias goes. */
+    private static final String KEY_PENDING_LABEL = "pending_label";
     private static final long DISABLE_DELAY_MS = 1_000;
 
     private AppIcon() {
@@ -72,10 +70,15 @@ public final class AppIcon {
     /** The icon Settings shows: a pick waiting to be applied, else the enabled alias. */
     public static String current(Context context) {
         String pending = prefs(context).getString(KEY_PENDING, null);
-        return pending != null ? pending : enabled(context);
+        return pending != null ? pending : enabledPair(context)[0];
     }
 
-    /** The picked icon as a launcher (adaptive) icon. */
+    /** The home screen app name key Settings shows: pending or currently enabled. */
+    public static String currentLabel(Context context) {
+        String pending = prefs(context).getString(KEY_PENDING_LABEL, null);
+        return pending != null ? pending : enabledPair(context)[1];
+    }
+
     @DrawableRes
     public static int launcherIcon(Context context) {
         return launcherIcon(current(context));
@@ -86,7 +89,6 @@ public final class AppIcon {
         return LAUNCHERS[index(icon)];
     }
 
-    /** Puts the picked icon in {@code view}: its mark ({@code mark}, the brand pill) or the launcher icon. */
     public static void show(ImageView view, boolean mark) {
         int i = index(current(view.getContext()));
         view.setImageResource(mark ? MARKS[i] : LAUNCHERS[i]);
@@ -96,66 +98,88 @@ public final class AppIcon {
         if (icon.equals(current(context))) {
             return;
         }
-        String pending = icon.equals(enabled(context)) ? null : icon;
-        prefs(context).edit().putString(KEY_PENDING, pending).apply();
+        String label = currentLabel(context);
+        String[] active = enabledPair(context);
+        boolean same = icon.equals(active[0]) && label.equals(active[1]);
+        prefs(context).edit()
+                .putString(KEY_PENDING, same ? null : icon)
+                .putString(KEY_PENDING_LABEL, same ? null : label)
+                .apply();
         if (context instanceof Activity) {
             syncTask((Activity) context);
         }
-        if (pending != null && context instanceof Activity) {
+        if (!same && context instanceof Activity) {
             MobileSnackbar.show(context, context.getString(R.string.mobile_app_icon_pending),
                     context.getString(R.string.mobile_settings_restart), () -> restart((Activity) context));
         }
     }
 
-    /**
-     * Reopens the app through the picked alias and then disables the others. The relaunch must be
-     * a NEW task rooted at the new alias: a task cleared and reused (CLEAR_TASK) keeps the old
-     * alias as its origin, and the disable then closes it ("disabled-package").
-     */
-    public static void restart(Activity context) {
-        String icon = prefs(context).getString(KEY_PENDING, null);
-        if (icon == null) {
+    public static void setLabel(Context context, String label) {
+        if (label.equals(currentLabel(context))) {
             return;
         }
-        prefs(context).edit().remove(KEY_PENDING).apply();
+        String icon = current(context);
+        String[] active = enabledPair(context);
+        boolean same = icon.equals(active[0]) && label.equals(active[1]);
+        prefs(context).edit()
+                .putString(KEY_PENDING, same ? null : icon)
+                .putString(KEY_PENDING_LABEL, same ? null : label)
+                .apply();
+        if (!same && context instanceof Activity) {
+            MobileSnackbar.show(context, context.getString(R.string.mobile_app_icon_pending),
+                    context.getString(R.string.mobile_settings_restart), () -> restart((Activity) context));
+        }
+    }
+
+    public static void restart(Activity context) {
+        String icon = prefs(context).getString(KEY_PENDING, null);
+        String label = prefs(context).getString(KEY_PENDING_LABEL, null);
+        if (icon == null && label == null) {
+            return;
+        }
+        String targetIcon = icon != null ? icon : enabledPair(context)[0];
+        String targetLabel = label != null ? label : enabledPair(context)[1];
+        prefs(context).edit().remove(KEY_PENDING).remove(KEY_PENDING_LABEL).apply();
         PackageManager pm = context.getPackageManager();
-        pm.setComponentEnabledSetting(component(context, icon),
+        ComponentName target = component(context, targetIcon, targetLabel);
+        pm.setComponentEnabledSetting(target,
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
         context.startActivity(new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setComponent(component(context, icon))
+                .setComponent(target)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK));
         context.finishAndRemoveTask();
         Context app = context.getApplicationContext();
-        new Handler(Looper.getMainLooper()).postDelayed(() -> disableOthers(app, icon), DISABLE_DELAY_MS);
+        new Handler(Looper.getMainLooper()).postDelayed(
+                () -> disableOthers(app, targetIcon, targetLabel), DISABLE_DELAY_MS);
     }
 
-    /** Enables the picked alias first, then disables the other, so a launcher entry always exists. */
     public static void applyPending(Context context) {
         String icon = prefs(context).getString(KEY_PENDING, null);
-        if (icon == null) {
+        String label = prefs(context).getString(KEY_PENDING_LABEL, null);
+        if (icon == null && label == null) {
             return;
         }
-        prefs(context).edit().remove(KEY_PENDING).apply();
-        context.getPackageManager().setComponentEnabledSetting(component(context, icon),
+        String targetIcon = icon != null ? icon : enabledPair(context)[0];
+        String targetLabel = label != null ? label : enabledPair(context)[1];
+        prefs(context).edit().remove(KEY_PENDING).remove(KEY_PENDING_LABEL).apply();
+        context.getPackageManager().setComponentEnabledSetting(component(context, targetIcon, targetLabel),
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
-        disableOthers(context, icon);
+        disableOthers(context, targetIcon, targetLabel);
     }
 
-    private static void disableOthers(Context context, String icon) {
+    private static void disableOthers(Context context, String keepIcon, String keepLabel) {
         PackageManager pm = context.getPackageManager();
-        for (String other : ICONS) {
-            if (!other.equals(icon)) {
-                pm.setComponentEnabledSetting(component(context, other),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+        for (String ic : ICONS) {
+            for (String lb : LABELS) {
+                if (!(ic.equals(keepIcon) && lb.equals(keepLabel))) {
+                    pm.setComponentEnabledSetting(component(context, ic, lb),
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+                }
             }
         }
     }
 
-    /**
-     * Recents and the task switcher show the picked icon. Without this they take the manifest's
-     * application icon - the default one - for every task not started from the launcher alias.
-     */
     @SuppressWarnings("deprecation")
     public static void syncTask(Activity activity) {
         if (Build.VERSION.SDK_INT >= 28) {
@@ -163,12 +187,10 @@ public final class AppIcon {
         }
     }
 
-    /** True for one of the built-in icons (an imported settings file names one). */
     public static boolean exists(String icon) {
         return java.util.Arrays.asList(ICONS).contains(icon);
     }
 
-    /** {@code icon}'s place in ICONS; an unknown name (a pick from a later version) is the default. */
     private static int index(String icon) {
         for (int i = 0; i < ICONS.length; i++) {
             if (ICONS[i].equals(icon)) {
@@ -178,23 +200,26 @@ public final class AppIcon {
         return 0;
     }
 
-    private static String enabled(Context context) {
+    private static String[] enabledPair(Context context) {
         PackageManager pm = context.getPackageManager();
-        for (String icon : ICONS) {
-            int state = pm.getComponentEnabledSetting(component(context, icon));
-            if (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ? DEFAULT.equals(icon)
-                    : state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-                return icon;
+        for (String ic : ICONS) {
+            for (String lb : LABELS) {
+                int state = pm.getComponentEnabledSetting(component(context, ic, lb));
+                boolean isDefault = DEFAULT.equals(ic) && LABEL_MEETUBE.equals(lb);
+                if (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ? isDefault
+                        : state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                    return new String[] {ic, lb};
+                }
             }
         }
-        return DEFAULT;
+        return new String[] {DEFAULT, LABEL_MEETUBE};
     }
 
     private static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static ComponentName component(Context context, String icon) {
-        return new ComponentName(context.getPackageName(), PREFIX + icon);
+    private static ComponentName component(Context context, String icon, String label) {
+        return new ComponentName(context.getPackageName(), PREFIX + icon + label);
     }
 }

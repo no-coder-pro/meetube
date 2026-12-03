@@ -129,7 +129,6 @@ public class MobileBrowseActivity extends MobileActivity
     static final int YOU_ITEM_ID = 2_000_000;
     /** MEETUBE(search): the Search tab - opens the search screen, never stays selected. */
     static final int SEARCH_ITEM_ID = 2_000_001;
-    private static final int REQUEST_POST_NOTIFICATIONS = 1;
     /** Intent action (download notifications) that lands on the Downloads tab. */
     public static final String ACTION_OPEN_DOWNLOADS = "com.newtube.mobile.OPEN_DOWNLOADS";
 
@@ -4684,6 +4683,9 @@ public class MobileBrowseActivity extends MobileActivity
         cancelFeedSwap(); // NEWTUBE(feed-swap)
         mContentGrid.removeCallbacks(mRestoreItemAnimator);
         MiniPlayerBridge.unregisterMiniHost(this);
+        if (isFinishing() && !MiniPlayerBridge.isActive() && mPresenter != null) {
+            mPresenter.invalidateHomeFreshness();
+        }
         if (isFinishing() && PlaybackPresenter.instance(this).getView() == null) {
             com.newtube.mobile.MobileMainApplication.cleanAppCacheAsync(this);
         }

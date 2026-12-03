@@ -48,6 +48,7 @@ public final class SpotifyImporter {
             return;
         }
 
+        final Context app = context.getApplicationContext();
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
@@ -123,7 +124,7 @@ public final class SpotifyImporter {
                     // Search and resolve first match synchronously or mark for resolver
                     String query = title + " " + subtitle;
                     try {
-                        List<MusicApi.Shelf> results = MusicApi.search(context, query, null);
+                        List<MusicApi.Shelf> results = MusicApi.search(app, query, null);
                         if (results != null && !results.isEmpty() && !results.get(0).items.isEmpty()) {
                             MusicApi.Item best = results.get(0).items.get(0);
                             song.videoId = best.videoId;
@@ -134,13 +135,15 @@ public final class SpotifyImporter {
                     items.add(song);
                 }
 
-                String createdBrowseId = MeeTuneLibrary.create(context, playlistTitle);
-                int added = MeeTuneLibrary.add(context, createdBrowseId, items);
+                String createdBrowseId = MeeTuneLibrary.create(app, playlistTitle);
+                int added = MeeTuneLibrary.add(app, createdBrowseId, items);
 
                 main.post(() -> callback.onResult(createdBrowseId, added, null));
 
             } catch (Exception e) {
                 main.post(() -> callback.onResult(null, 0, "Import error: " + e.getMessage()));
+            } finally {
+                if (conn != null) conn.disconnect();
             }
         }).start();
     }

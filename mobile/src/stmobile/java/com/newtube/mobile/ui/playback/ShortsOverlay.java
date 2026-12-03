@@ -215,17 +215,9 @@ final class ShortsOverlay {
         // MEETUBE(glass): as on the player, the buttons over the short (and the play / pause flash)
         // sit on see-through tinted discs (frosted ones of the short with Frosted player buttons on);
         // the actions keep their 48dp discs, the labels their shadows.
-        com.newtube.mobile.ui.common.GlassSource glass = com.newtube.mobile.ui.common.Glass.isPlayerFrost(
+        mGlass = com.newtube.mobile.ui.common.Glass.isPlayerFrost(
                 root.getContext()) ? root.findViewById(R.id.mobile_player_glass) : null;
-        for (int id : new int[] {R.id.mobile_shorts_like, R.id.mobile_shorts_dislike, R.id.mobile_shorts_comments,
-                R.id.mobile_shorts_share, R.id.mobile_shorts_more, R.id.mobile_shorts_flash}) {
-            GlassDrawable.applyButton(mOverlay.findViewById(id), glass, 0, true);
-        }
-        for (int id : new int[] {R.id.mobile_shorts_back, R.id.mobile_shorts_download, R.id.mobile_shorts_mute,
-                R.id.mobile_shorts_search}) {
-            GlassDrawable.applyButton(mOverlay.findViewById(id), glass,
-                    Math.round(4 * root.getResources().getDisplayMetrics().density), true); // the player's minimize disc
-        }
+        GlassDrawable.applyButton(mOverlay.findViewById(R.id.mobile_shorts_flash), mGlass, 0, true);
         // MEETUBE(shorts header): no pill; the word itself is glass, frosted white that thins toward
         // its foot (a vertical gradient over one line), with a soft shadow to read over any short.
         android.widget.TextView header = mOverlay.findViewById(R.id.mobile_shorts_header);
@@ -235,6 +227,7 @@ final class ShortsOverlay {
                 android.graphics.Shader.TileMode.CLAMP));
         header.setShadowLayer(6 * root.getResources().getDisplayMetrics().density, 0, 1, 0x66000000);
         fitActionsBelowTopRow(root.getResources().getDisplayMetrics().density);
+        arrangeButtons();
         // MEETUBE(shorts description, issue #33): the title opens the Description panel, as YouTube's.
         mTitle.setOnClickListener(v -> mHost.openShortsDescription());
 
@@ -434,6 +427,9 @@ final class ShortsOverlay {
         }
         if (on != mActive) {
             mActive = on;
+            if (on) {
+                arrangeButtons(); // Settings > Player buttons may have changed since the last short
+            }
             mShortsSince = android.os.SystemClock.elapsedRealtime();
             mCommentsOpen = false;
             com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoLoaderController
@@ -701,6 +697,79 @@ final class ShortsOverlay {
             v.setScaleX(scale);
             v.setScaleY(scale);
         });
+    }
+
+    @Nullable private final com.newtube.mobile.ui.common.GlassSource mGlass;
+    @Nullable private String mBare;
+
+    private void bubbles() {
+        android.content.Context context = mOverlay.getContext();
+        int[] side = {R.id.mobile_shorts_like, R.id.mobile_shorts_dislike, R.id.mobile_shorts_comments,
+                R.id.mobile_shorts_share, R.id.mobile_shorts_more};
+        int[] top = {R.id.mobile_shorts_back, R.id.mobile_shorts_download, R.id.mobile_shorts_mute, R.id.mobile_shorts_search};
+        StringBuilder state = new StringBuilder();
+        for (int[] group : new int[][] {side, top}) {
+            for (int id : group) {
+                state.append(com.newtube.mobile.ui.common.Glass.buttonBubble(context,
+                        context.getResources().getResourceEntryName(id)) ? '1' : '0');
+            }
+        }
+        if (state.toString().equals(mBare)) {
+            return;
+        }
+        mBare = state.toString();
+        int at = 0;
+        for (int id : side) {
+            View v = mOverlay.findViewById(id);
+            if (v != null) GlassDrawable.applyButton(v, mGlass, 0, true, mBare.charAt(at) == '0');
+            at++;
+        }
+        for (int id : top) {
+            View v = mOverlay.findViewById(id);
+            if (v != null) {
+                GlassDrawable.applyButton(v, mGlass,
+                        Math.round(4 * context.getResources().getDisplayMetrics().density), true,
+                        mBare.charAt(at) == '0');
+            }
+            at++;
+        }
+    }
+
+    private void arrangeButtons() {
+        bubbles();
+        arrange(mOverlay.findViewById(R.id.mobile_shorts_actions), WatchLook.KEY_SHORTS_SIDE, WatchLook.SHORTS_SIDE, true);
+        View dl = mOverlay.findViewById(R.id.mobile_shorts_download);
+        if (dl != null && dl.getParent() instanceof android.view.ViewGroup) {
+            arrange((android.view.ViewGroup) dl.getParent(), WatchLook.KEY_SHORTS_TOP, WatchLook.SHORTS_TOP, false);
+        }
+    }
+
+    private static void arrange(android.view.ViewGroup row, String key, String[] buttons, boolean column) {
+        if (row == null) return;
+        android.content.Context context = row.getContext();
+        int gap = Math.round(14 * context.getResources().getDisplayMetrics().density);
+        boolean first = true;
+        for (String name : WatchLook.order(context, key, buttons)) {
+            View button = row.findViewById(context.getResources().getIdentifier(name, "id", context.getPackageName()));
+            if (button == null) continue;
+            int at = row.indexOfChild(button);
+            View label = column && at + 1 < row.getChildCount() && row.getChildAt(at + 1) instanceof android.widget.TextView
+                    ? row.getChildAt(at + 1) : null;
+            boolean shown = WatchLook.isShown(context, name) && button.hasOnClickListeners();
+            row.removeView(button);
+            row.addView(button);
+            button.setVisibility(shown ? View.VISIBLE : View.GONE);
+            if (label != null) {
+                row.removeView(label);
+                row.addView(label);
+                label.setVisibility(shown ? View.VISIBLE : View.GONE);
+            }
+            if (column && button.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+                ((android.view.ViewGroup.MarginLayoutParams) button.getLayoutParams()).topMargin = shown && !first ? gap : 0;
+            }
+            if (shown) first = false;
+        }
+        row.requestLayout();
     }
 
     /** MEETUBE(shorts): a held short shows only itself - every button and line fades until the finger lifts. */

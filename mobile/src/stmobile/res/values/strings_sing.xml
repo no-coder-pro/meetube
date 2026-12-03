@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sing_title">Sing</string>
+    <string name="sing_method_original">Classic</string>
+    <string name="sing_method_band">Band</string>
+    <string name="sing_method_gate">Smart</string>
+    <string name="sing_method_spectral">Pro</string>
+    <string name="sing_level_percent">%1$d%%</string>
+    <string name="sing_full_vocals">Vocals</string>
+    <string name="sing_no_vocals">Karaoke</string>
+    <string name="sing_turn_off">Off</string>
+</resources>

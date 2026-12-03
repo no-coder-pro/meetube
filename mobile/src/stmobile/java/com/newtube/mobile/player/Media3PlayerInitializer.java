@@ -536,6 +536,8 @@ public class Media3PlayerInitializer {
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                     .setAudioProcessors(new androidx.media3.common.audio.AudioProcessor[] {
+                            // Auris DspChain order: Sing vocal cut FIRST before EQ/Spatial alter L/R phase
+                            com.newtube.mobile.ui.meetune.MeeTuneSing.processor(context),
                             HeadphoneEq.processor(context),
                             // MEETUNE(issue #281): Karaoke, MeeTune songs only
                             com.newtube.mobile.ui.meetune.MeeTuneKaraoke.processor(context),

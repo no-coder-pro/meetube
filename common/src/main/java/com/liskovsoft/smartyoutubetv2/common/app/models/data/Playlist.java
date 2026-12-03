@@ -289,7 +289,7 @@ public class Playlist {
         if (playlistTooBig) {
             int toIndex = size - mPlaylistMaxSize;
             mPlaylist.subList(0, toIndex).clear();
-            mCurrentIndex -= toIndex;
+            mCurrentIndex = Math.max(-1, mCurrentIndex - toIndex);
         }
     }
 

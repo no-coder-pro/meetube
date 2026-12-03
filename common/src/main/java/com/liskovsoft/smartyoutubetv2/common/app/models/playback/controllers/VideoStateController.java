@@ -365,6 +365,7 @@ public class VideoStateController extends BasePlayerController {
     @Override
     public void onFinish() {
         mIncognito = false;
+        Utils.removeCallbacks(mUpdateHistory);
         getPlayerData().setShortsPlaying(false); // Settings reads the videos' quality again
     }
 
@@ -494,7 +495,7 @@ public class VideoStateController extends BasePlayerController {
 
         FormatItem result = getPlayerData().getFormat(FormatItem.TYPE_SUBTITLE);
 
-        if (getPlayerData().isSubtitlesPerChannelEnabled()) {
+        if (getPlayerData().isSubtitlesPerChannelEnabled() && getPlayer().getVideo() != null) {
             result = getPlayerData().isSubtitlesPerChannelEnabled(getPlayer().getVideo().channelId)
                     ? getPlayerData().getLastSubtitleFormat() : FormatItem.SUBTITLE_NONE;
         }

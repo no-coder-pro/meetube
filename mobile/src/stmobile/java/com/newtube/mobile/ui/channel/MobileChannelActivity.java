@@ -192,11 +192,16 @@ public class MobileChannelActivity extends MobileActivity
 
         mPresenter = ChannelPresenter.instance(this);
 
-        applyChannelTitle();
-        loadHeader();
+        if (!restoreStashedState()) {
+            applyChannelTitle();
+            loadHeader();
 
-        mPresenter.setView(this);
-        mPresenter.onViewInitialized();
+            mPresenter.setView(this);
+            mPresenter.onViewInitialized();
+        } else {
+            loadHeader();
+            mPresenter.setView(this);
+        }
     }
 
     /** MEETUBE(channel header, issue #10): the channel's UC id the header shows, once asked for. */
@@ -1415,7 +1420,80 @@ public class MobileChannelActivity extends MobileActivity
         super.onDestroy();
     }
 
+    @Nullable
+    private static StashedState sStashedState;
+
+    private static final class StashedState {
+        @Nullable final String channelId;
+        final Map<Integer, Section> sections;
+        final int activeSectionId;
+        final String title;
+        final boolean titleFromCard;
+        @Nullable final String handle;
+        @Nullable final String handleChannelId;
+        @Nullable final Parcelable activeScroll;
+
+        StashedState(@Nullable String channelId, Map<Integer, Section> sections, int activeSectionId,
+                     String title, boolean titleFromCard, @Nullable String handle,
+                     @Nullable String handleChannelId, @Nullable Parcelable activeScroll) {
+            this.channelId = channelId;
+            this.sections = new LinkedHashMap<>(sections);
+            this.activeSectionId = activeSectionId;
+            this.title = title;
+            this.titleFromCard = titleFromCard;
+            this.handle = handle;
+            this.handleChannelId = handleChannelId;
+            this.activeScroll = activeScroll;
+        }
+    }
+
+    public static void stashForReopen(android.app.Activity activity) {
+        if (activity instanceof MobileChannelActivity) {
+            ((MobileChannelActivity) activity).stashState();
+        }
+    }
+
+    private void stashState() {
+        if (mSections.isEmpty()) return;
+        Section active = mSections.get(mActiveSectionId);
+        Parcelable scroll = mLayoutManager != null ? mLayoutManager.onSaveInstanceState() : null;
+        if (active != null && scroll != null) {
+            active.scroll = scroll;
+        }
+        String title = mTitleView != null ? mTitleView.getText().toString() : "";
+        sStashedState = new StashedState(sortChannelId(), mSections, mActiveSectionId, title,
+                mTitleFromCard, mHandle, mHandleChannelId, scroll);
+    }
+
+    private boolean restoreStashedState() {
+        StashedState stashed = sStashedState;
+        sStashedState = null;
+        if (stashed == null || stashed.sections.isEmpty()
+                || !java.util.Objects.equals(stashed.channelId, sortChannelId())) {
+            return false;
+        }
+        mSections.clear();
+        mSections.putAll(stashed.sections);
+        mActiveSectionId = stashed.activeSectionId;
+        mTitleFromCard = stashed.titleFromCard;
+        if (mTitleView != null && stashed.title != null && !stashed.title.isEmpty()) {
+            mTitleView.setText(stashed.title);
+        }
+        mHandle = stashed.handle;
+        mHandleChannelId = stashed.handleChannelId;
+        Section active = mSections.get(mActiveSectionId);
+        if (active != null && stashed.activeScroll != null) {
+            active.scroll = stashed.activeScroll;
+        }
+        rebuildTabs();
+        showActiveSection(true);
+        hideLoadState();
+        showProgressBar(false);
+        return true;
+    }
+
     private void handleBack() {
+        sStashedState = null;
         if (mPresenter != null && mPresenter.getView() == this) {
             mPresenter.onFinish();
         }

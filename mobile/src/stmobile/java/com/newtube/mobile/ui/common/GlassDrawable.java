@@ -98,7 +98,16 @@ public final class GlassDrawable extends Drawable {
      * The halo is a RenderEffect: API 31+, the bare icon below.
      */
     public static void applyButton(@NonNull View host, @Nullable GlassSource source, int insetPx, boolean shadow) {
-        if (Glass.playerButtons(host.getContext()) != Glass.BUTTONS_MINIMAL) {
+        applyButton(host, source, insetPx, shadow, !Glass.playerBubbles(host.getContext()));
+    }
+
+    /** {@link #applyButton}, bare (no disc) or not as {@code bare} says; safe to call again to switch. */
+    public static void applyButton(@NonNull View host, @Nullable GlassSource source, int insetPx, boolean shadow,
+                                   boolean bare) {
+        if (!bare) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                host.setRenderEffect(null);
+            }
             apply(host, source, insetPx);
             return;
         }

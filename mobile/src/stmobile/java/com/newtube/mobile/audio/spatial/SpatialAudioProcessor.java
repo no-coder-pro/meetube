@@ -20,7 +20,6 @@ public class SpatialAudioProcessor extends BaseAudioProcessor {
     private volatile Spatial8DEngine.AudioMode mode = Spatial8DEngine.AudioMode.OFF;
     private volatile float azimuth = 0.0f;
     private volatile float elevation = 0.0f;
-    private volatile float orbitRadius = 1.0f;
 
     public void setBypassed(boolean bypassed) {
         this.bypassed = bypassed;
@@ -52,7 +51,6 @@ public class SpatialAudioProcessor extends BaseAudioProcessor {
         this.mode = mode;
         this.azimuth = azimuth;
         this.elevation = elevation;
-        this.orbitRadius = Math.max(0.5f, Math.min(2.0f, radius));
     }
 
     @Override

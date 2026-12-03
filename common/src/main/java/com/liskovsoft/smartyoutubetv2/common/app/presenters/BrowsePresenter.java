@@ -227,7 +227,13 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     public static void unhold() {
-        sInstance = null;
+        if (sInstance != null) {
+            sInstance.disposeActions();
+            sInstance.dropBootPrefetch("unhold");
+            sInstance.mFeedNetworkWatcher.disarm();
+            MediaServiceManager.instance().removeAccountListener(sInstance);
+            sInstance = null;
+        }
     }
 
     @Override
@@ -812,9 +818,13 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         mGridMapping.remove(item.getId());
+        mRowMapping.remove(item.getId());
 
-        if (getView() != null) {
-            getView().removeSection(section);
+        if (section != null) {
+            mSections.remove(section);
+            if (getView() != null) {
+                getView().removeSection(section);
+            }
         }
     }
 
@@ -864,6 +874,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
      */
     public void onPlaylistEdited() {
         mSectionFetchTimeMs.keySet().removeIf(id -> id == MediaGroup.TYPE_USER_PLAYLISTS || isPinnedId(id));
+    }
+
+    /** Clears Home freshness so reopening the app after closing fetches a fresh feed. */
+    public void invalidateHomeFreshness() {
+        mSectionFetchTimeMs.remove(MediaGroup.TYPE_HOME);
     }
 
     private void markSectionFetched(int sectionId) {
@@ -1348,13 +1363,13 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         Disposable updateAction = group
                 .subscribe(
                         mediaGroup -> {
-                            getView().showProgressBar(false);
-
                             if (getView() == null) {
                                 Log.e(TAG, "Browse view has been unloaded from the memory. Low RAM?");
                                 getViewManager().startView(BrowseView.class);
                                 return;
                             }
+
+                            getView().showProgressBar(false);
 
                             VideoGroup videoGroup = VideoGroup.from(baseGroup, mediaGroup);
                             appendLocalHistory(videoGroup);

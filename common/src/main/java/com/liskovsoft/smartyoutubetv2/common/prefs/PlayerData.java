@@ -641,8 +641,11 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
     }
 
     public void setSubtitleStyle(SubtitleStyle subtitleStyle) {
-        mSubtitleStyleIndex = mSubtitleStyles.indexOf(subtitleStyle);
-        persistState();
+        int idx = mSubtitleStyles.indexOf(subtitleStyle);
+        if (idx >= 0) {
+            mSubtitleStyleIndex = idx;
+            persistState();
+        }
     }
 
     public float getSubtitleScale() {
@@ -910,7 +913,9 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
             }
         }
 
-        FormatItem result = formatItem != null ? formatItem : FormatItem.VIDEO_HD_AVC_30;
+        FormatItem result = formatItem != null ? formatItem
+                : (sDefaultVideoFormatMax1080 && VERSION.SDK_INT > 19
+                        ? FormatItem.VIDEO_FHD_AVC_60 : FormatItem.VIDEO_HD_AVC_30);
 
         // NEWTUBE(mobile-ttff): cap the mobile DEFAULT ceiling at 1080p (see setDefaultVideoFormatMax1080).
         // Only downgrades a 4K/2160p default to a 1080p60 preset; everything <=1080p is left untouched, so
@@ -1047,7 +1052,9 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
         if (speeds != null) {
             for (String speedSpec : speeds) {
                 SpeedItem item = SpeedItem.fromString(speedSpec);
-                mSpeeds.put(item.channelId, item);
+                if (item.channelId != null) {
+                    mSpeeds.put(item.channelId, item);
+                }
             }
         }
 
@@ -1055,7 +1062,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
             mSpeed = 1.0f;
         }
 
-        if (mSubtitleStyleIndex >= mSubtitleStyles.size()) {
+        if (mSubtitleStyleIndex < 0 || mSubtitleStyleIndex >= mSubtitleStyles.size()) {
             mSubtitleStyleIndex = whiteOnSemiBgSubIdx;
         }
     }

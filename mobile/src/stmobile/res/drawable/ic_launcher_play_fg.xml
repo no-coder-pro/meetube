@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clean YouTube-style play foreground (no dark drop-shadow halo) on white adaptive background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF0000"
+        android:pathData="M80.5,38.4c-0.7,-2.5 -2.6,-4.4 -5.1,-5.1C70.9,32.1 54,32.1 54,32.1s-16.9,0 -21.4,1.2c-2.5,0.7 -4.4,2.6 -5.1,5.1C26.3,42.9 26.3,54 26.3,54s0,11.1 1.2,15.6c0.7,2.5 2.6,4.4 5.1,5.1c4.5,1.2 21.4,1.2 21.4,1.2s16.9,0 21.4,-1.2c2.5,-0.7 4.4,-2.6 5.1,-5.1c1.2,-4.5 1.2,-15.6 1.2,-15.6s0,-11.1 -1.2,-15.6z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48.4,63.3L64.6,54L48.4,44.7z" />
+</vector>

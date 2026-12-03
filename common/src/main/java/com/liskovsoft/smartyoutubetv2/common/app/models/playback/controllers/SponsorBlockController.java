@@ -114,7 +114,7 @@ public class SponsorBlockController extends BasePlayerController {
         // Fix when using remote control.
         if (!getSponsorBlockData().isSponsorBlockEnabled() || !checkVideo(getVideo())) {
             disposeActions();
-        } else if (isChannelExcluded(metadata.getChannelId())) { // got channel id. check the exclusions
+        } else if (metadata != null && isChannelExcluded(metadata.getChannelId())) { // got channel id. check the exclusions
             if (getPlayer() != null) {
                 getPlayer().setButtonState(R.id.action_content_block, PlayerUI.BUTTON_OFF);
             }

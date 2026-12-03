@@ -57,7 +57,8 @@ public final class HomePreviewPlayer {
     }
 
     private static final ExecutorService BUILD = Executors.newSingleThreadExecutor();
-    private static final int MAX_BITRATE = 2_500_000;
+    private static final int MAX_BITRATE_WIFI = 4_000_000;
+    private static final int MAX_BITRATE_CELLULAR = 1_500_000;
 
     private final Context mContext;
     private final TextureView mView;
@@ -140,6 +141,7 @@ public final class HomePreviewPlayer {
                     return;
                 }
                 ExoPlayer player = player();
+                applyNetworkPreviewQuality();
                 player.setMediaSource(result);
                 player.setVolume(mMuted ? 0f : 1f);
                 if (!mMuted) com.newtube.mobile.ui.meetune.MeeTubeSongPill.quiet();
@@ -195,6 +197,7 @@ public final class HomePreviewPlayer {
                     return;
                 }
                 ExoPlayer player = player();
+                applyNetworkPreviewQuality();
                 player.setMediaSource(result);
                 player.setVolume(mMuted ? 0f : 1f);
                 if (!mMuted) com.newtube.mobile.ui.meetune.MeeTubeSongPill.quiet(); // MEETUNE(song pill): the preview's sound wins
@@ -295,15 +298,33 @@ public final class HomePreviewPlayer {
         }
     }
 
+    private void applyNetworkPreviewQuality() {
+        if (mSelector == null) return;
+        boolean metered = false;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    mContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                metered = cm.isActiveNetworkMetered();
+            }
+        } catch (Throwable ignored) {
+        }
+        int maxW = metered ? 854 : 1280;
+        int maxH = metered ? 480 : 720;
+        int maxBitrate = metered ? MAX_BITRATE_CELLULAR : MAX_BITRATE_WIFI;
+        mSelector.setParameters(mSelector.buildUponParameters()
+                .setMaxVideoSize(maxW, maxH)
+                .setMaxVideoBitrate(maxBitrate));
+    }
+
     private ExoPlayer player() {
         if (mPlayer == null) {
             mSelector = new DefaultTrackSelector(mContext);
             mSelector.setParameters(mSelector.buildUponParameters()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !mCaptions)
                     .setPreferredTextLanguage(Locale.getDefault().getLanguage())
-                    .setSelectUndeterminedTextLanguage(true)
-                    .setMaxVideoSize(854, 480)
-                    .setMaxVideoBitrate(MAX_BITRATE));
+                    .setSelectUndeterminedTextLanguage(true));
+            applyNetworkPreviewQuality();
             mPlayer = new ExoPlayer.Builder(mContext)
                     .setTrackSelector(mSelector)
                     .setLoadControl(new DefaultLoadControl.Builder()
